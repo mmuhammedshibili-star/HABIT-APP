@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_focus"
+        android:icon="@android:drawable/ic_menu_compass"
+        android:title="Focus" />
+    <item
+        android:id="@+id/nav_habits"
+        android:icon="@android:drawable/ic_menu_my_calendar"
+        android:title="Habits" />
+    <item
+        android:id="@+id/nav_done"
+        android:icon="@android:drawable/checkbox_on_background"
+        android:title="Done" />
+    <item
+        android:id="@+id/nav_settings"
+        android:icon="@android:drawable/ic_menu_preferences"
+        android:title="Settings" />
+</menu>

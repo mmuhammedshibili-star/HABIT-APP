@@ -1,0 +1,415 @@
+package com.shibili.focuspulse
+
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.switchmaterial.SwitchMaterial
+import com.shibili.focuspulse.data.TaskStore
+import com.shibili.focuspulse.model.Priority
+import com.shibili.focuspulse.scheduler.ReminderScheduler
+import com.shibili.focuspulse.service.OverlayService
+import com.shibili.focuspulse.ui.DoneAdapter
+import com.shibili.focuspulse.ui.HabitAdapter
+import com.shibili.focuspulse.ui.TaskAdapter
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var store: TaskStore
+    private lateinit var taskAdapter: TaskAdapter
+    private lateinit var habitAdapter: HabitAdapter
+    private lateinit var doneAdapter: DoneAdapter
+
+    private var selectedPriority: Priority = Priority.URGENT
+    private var captureHabitMode: Boolean = false
+
+    private val updateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            renderAll()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        store = TaskStore(this)
+        requestNotificationPermissionIfNeeded()
+        setupLists()
+        setupListeners()
+        ReminderScheduler.scheduleNext(this)
+        renderAll()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val filter = IntentFilter(TaskStore.ACTION_DATA_UPDATED)
+        ContextCompat.registerReceiver(this, updateReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        renderAll()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        try {
+            unregisterReceiver(updateReceiver)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+            }
+        }
+    }
+
+    private fun setupLists() {
+        val rvQueue = findViewById<RecyclerView>(R.id.rvQueue)
+        rvQueue.layoutManager = LinearLayoutManager(this)
+        taskAdapter = TaskAdapter(
+            onPromote = {
+                store.promoteTaskToTop(it.id)
+                renderAll()
+            },
+            onDone = {
+                store.completeTaskById(it.id)
+                renderAll()
+            },
+            onDelete = {
+                store.deleteTaskById(it.id)
+                renderAll()
+            }
+        )
+        rvQueue.adapter = taskAdapter
+
+        val rvHabits = findViewById<RecyclerView>(R.id.rvHabits)
+        rvHabits.layoutManager = LinearLayoutManager(this)
+        habitAdapter = HabitAdapter(
+            onToggle = {
+                store.toggleHabit(it.id)
+                renderAll()
+            },
+            onDelete = {
+                store.deleteHabit(it.id)
+                renderAll()
+            }
+        )
+        rvHabits.adapter = habitAdapter
+
+        val rvDone = findViewById<RecyclerView>(R.id.rvDone)
+        rvDone.layoutManager = LinearLayoutManager(this)
+        doneAdapter = DoneAdapter(
+            onRestore = {
+                store.restoreDone(it.id)
+                renderAll()
+            }
+        )
+        rvDone.adapter = doneAdapter
+    }
+
+    private fun setupListeners() {
+        val etQuick = findViewById<EditText>(R.id.etQuickTask)
+        val submitQuick = {
+            val text = etQuick.text.toString().trim()
+            if (text.isNotEmpty()) {
+                if (captureHabitMode) {
+                    store.addHabit(text)
+                    Toast.makeText(this, "Habit added", Toast.LENGTH_SHORT).show()
+                } else {
+                    store.addTask(text, selectedPriority)
+                    Toast.makeText(this, "Task captured", Toast.LENGTH_SHORT).show()
+                }
+                etQuick.text.clear()
+                ReminderScheduler.scheduleNext(this)
+                renderAll()
+            }
+        }
+
+        findViewById<Button>(R.id.btnQuickAdd).setOnClickListener { submitQuick() }
+        etQuick.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                submitQuick()
+                true
+            } else false
+        }
+
+        findViewById<Button>(R.id.btnTypeTask).setOnClickListener {
+            captureHabitMode = false
+            renderQuickControls()
+        }
+        findViewById<Button>(R.id.btnTypeHabit).setOnClickListener {
+            captureHabitMode = true
+            renderQuickControls()
+        }
+
+        findViewById<Button>(R.id.btnPrioUrgent).setOnClickListener {
+            selectedPriority = Priority.URGENT
+            renderQuickControls()
+        }
+        findViewById<Button>(R.id.btnPrioHigh).setOnClickListener {
+            selectedPriority = Priority.HIGH
+            renderQuickControls()
+        }
+        findViewById<Button>(R.id.btnPrioNormal).setOnClickListener {
+            selectedPriority = Priority.NORMAL
+            renderQuickControls()
+        }
+
+        findViewById<Button>(R.id.btnSpotlightDone).setOnClickListener {
+            val tasks = store.getTasks()
+            if (tasks.isNotEmpty()) {
+                store.completeTopTask()
+                ReminderScheduler.scheduleNext(this)
+                renderAll()
+            } else {
+                val undone = store.getHabits().firstOrNull { !it.doneToday }
+                if (undone != null) {
+                    store.toggleHabit(undone.id)
+                    renderAll()
+                }
+            }
+        }
+
+        findViewById<Button>(R.id.btnSpotlightSkip).setOnClickListener {
+            store.skipTopTask()
+            renderAll()
+        }
+
+        findViewById<Button>(R.id.btnTestOverlay).setOnClickListener {
+            if (!Settings.canDrawOverlays(this)) {
+                openOverlayPermissionSettings()
+                Toast.makeText(this, "Please allow 'Display over other apps' first", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            if (store.getTasks().isEmpty() && store.getHabits().none { !it.doneToday }) {
+                Toast.makeText(this, "Add a task first to test the pop-up", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            ContextCompat.startForegroundService(this, Intent(this, OverlayService::class.java))
+        }
+
+        findViewById<Button>(R.id.btnBannerGrant).setOnClickListener { openOverlayPermissionSettings() }
+        findViewById<Button>(R.id.btnGrantOverlay).setOnClickListener { openOverlayPermissionSettings() }
+        findViewById<Button>(R.id.btnGrantExactAlarm).setOnClickListener {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM))
+            } else {
+                Toast.makeText(this, "Exact alarms are already allowed on this Android version", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        findViewById<Button>(R.id.btnPauseToggle).setOnClickListener {
+            val cur = store.getSettings()
+            store.saveSettings(cur.copy(paused = !cur.paused))
+            ReminderScheduler.scheduleNext(this)
+            renderAll()
+        }
+
+        findViewById<Button>(R.id.btnLangToggle).setOnClickListener {
+            val cur = store.getSettings()
+            store.saveSettings(cur.copy(malayalamUi = !cur.malayalamUi))
+            renderAll()
+        }
+
+        val etHabit = findViewById<EditText>(R.id.etNewHabit)
+        findViewById<Button>(R.id.btnAddHabit).setOnClickListener {
+            val text = etHabit.text.toString().trim()
+            if (text.isNotEmpty()) {
+                store.addHabit(text)
+                etHabit.text.clear()
+                renderAll()
+            }
+        }
+
+        findViewById<Button>(R.id.btnClearDone).setOnClickListener {
+            store.clearDone()
+            renderAll()
+        }
+
+        val setInterval = { mins: Int ->
+            val cur = store.getSettings()
+            store.saveSettings(cur.copy(intervalMinutes = mins))
+            ReminderScheduler.scheduleNext(this)
+            Toast.makeText(this, "Reminder interval set to $mins min", Toast.LENGTH_SHORT).show()
+            renderAll()
+        }
+        findViewById<Button>(R.id.btnInt60).setOnClickListener { setInterval(60) }
+        findViewById<Button>(R.id.btnInt30).setOnClickListener { setInterval(30) }
+        findViewById<Button>(R.id.btnInt120).setOnClickListener { setInterval(120) }
+        findViewById<Button>(R.id.btnInt1).setOnClickListener { setInterval(1) }
+
+        findViewById<SwitchMaterial>(R.id.swHabitFallback).setOnCheckedChangeListener { _, checked ->
+            val cur = store.getSettings()
+            if (cur.habitFallback != checked) {
+                store.saveSettings(cur.copy(habitFallback = checked))
+            }
+        }
+        findViewById<SwitchMaterial>(R.id.swQuietHours).setOnCheckedChangeListener { _, checked ->
+            val cur = store.getSettings()
+            if (cur.quietHours != checked) {
+                store.saveSettings(cur.copy(quietHours = checked))
+            }
+        }
+        findViewById<SwitchMaterial>(R.id.swVibrate).setOnCheckedChangeListener { _, checked ->
+            val cur = store.getSettings()
+            if (cur.vibrate != checked) {
+                store.saveSettings(cur.copy(vibrate = checked))
+            }
+        }
+
+        val tabFocus = findViewById<LinearLayout>(R.id.tabFocus)
+        val tabHabits = findViewById<LinearLayout>(R.id.tabHabits)
+        val tabDone = findViewById<LinearLayout>(R.id.tabDone)
+        val tabSettings = findViewById<LinearLayout>(R.id.tabSettings)
+
+        findViewById<BottomNavigationView>(R.id.bottomNav).setOnItemSelectedListener { item ->
+            tabFocus.visibility = if (item.itemId == R.id.nav_focus) View.VISIBLE else View.GONE
+            tabHabits.visibility = if (item.itemId == R.id.nav_habits) View.VISIBLE else View.GONE
+            tabDone.visibility = if (item.itemId == R.id.nav_done) View.VISIBLE else View.GONE
+            tabSettings.visibility = if (item.itemId == R.id.nav_settings) View.VISIBLE else View.GONE
+            true
+        }
+    }
+
+    private fun openOverlayPermissionSettings() {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:$packageName")
+        )
+        startActivity(intent)
+    }
+
+    private fun renderQuickControls() {
+        val prioRow = findViewById<LinearLayout>(R.id.priorityRow)
+        prioRow.visibility = if (captureHabitMode) View.GONE else View.VISIBLE
+
+        val btnU = findViewById<Button>(R.id.btnPrioUrgent)
+        val btnH = findViewById<Button>(R.id.btnPrioHigh)
+        val btnN = findViewById<Button>(R.id.btnPrioNormal)
+
+        btnU.setBackgroundColor(ContextCompat.getColor(this, if (selectedPriority == Priority.URGENT) R.color.rose_600 else R.color.slate_100))
+        btnU.setTextColor(ContextCompat.getColor(this, if (selectedPriority == Priority.URGENT) R.color.white else R.color.slate_700))
+
+        btnH.setBackgroundColor(ContextCompat.getColor(this, if (selectedPriority == Priority.HIGH) R.color.amber_600 else R.color.slate_100))
+        btnH.setTextColor(ContextCompat.getColor(this, if (selectedPriority == Priority.HIGH) R.color.white else R.color.slate_700))
+
+        btnN.setBackgroundColor(ContextCompat.getColor(this, if (selectedPriority == Priority.NORMAL) R.color.sky_600 else R.color.slate_100))
+        btnN.setTextColor(ContextCompat.getColor(this, if (selectedPriority == Priority.NORMAL) R.color.white else R.color.slate_700))
+    }
+
+    private fun renderAll() {
+        val settings = store.getSettings()
+        val ml = settings.malayalamUi
+        val hasOverlay = Settings.canDrawOverlays(this)
+
+        findViewById<LinearLayout>(R.id.bannerPermission).visibility = if (hasOverlay) View.GONE else View.VISIBLE
+        findViewById<TextView>(R.id.tvOverlayPermStatus).text =
+            if (hasOverlay) "Display Over Other Apps: Granted" else "Display Over Other Apps: Not Granted"
+
+        findViewById<TextView>(R.id.tvSubtitle).text = if (ml) "ഒരു സമയം ഒരു ടാസ്ക്" else "One task at a time"
+        findViewById<Button>(R.id.btnLangToggle).text = if (ml) "EN" else "ML"
+        findViewById<Button>(R.id.btnPauseToggle).text = when {
+            settings.paused && ml -> "നിർത്തി"
+            settings.paused -> "Paused"
+            ml -> "സജീവം"
+            else -> "Active"
+        }
+
+        findViewById<TextView>(R.id.lblQuickCapture).text = if (ml) "വേഗം ടാസ്ക് ചേർക്കുക" else "QUICK CAPTURE"
+        findViewById<EditText>(R.id.etQuickTask).hint = if (ml) "മനസ്സിൽ വന്ന ടാസ്ക് എഴുതൂ..." else "What just popped into your mind?"
+        findViewById<TextView>(R.id.lblNowFocusing).text = if (ml) "ഇപ്പോൾ ചെയ്യേണ്ട ടാസ്ക്" else "NOW FOCUSING ON"
+        findViewById<TextView>(R.id.lblQueueTitle).text = if (ml) "അടുത്ത ടാസ്കുകൾ" else "UP NEXT (PRIORITY ORDER)"
+        findViewById<Button>(R.id.btnSpotlightDone).text = if (ml) "ചെയ്തു തീർത്തു" else "Mark Done"
+        findViewById<Button>(R.id.btnSpotlightSkip).text = if (ml) "മാറ്റിവയ്ക്കുക" else "Skip"
+
+        findViewById<TextView>(R.id.tvIntervalBadge).text =
+            if (settings.paused) "Paused" else "Every ${settings.intervalMinutes} min"
+
+        renderQuickControls()
+
+        // Spotlight + Queue
+        val tasks = store.getTasks()
+        val habits = store.getHabits()
+        val tvTitle = findViewById<TextView>(R.id.tvSpotlightTitle)
+        val tvPrio = findViewById<TextView>(R.id.tvSpotlightPriority)
+
+        if (tasks.isNotEmpty()) {
+            val top = tasks.first()
+            tvTitle.text = top.title
+            tvPrio.visibility = View.VISIBLE
+            tvPrio.text = top.priority.name
+            val color = when (top.priority) {
+                Priority.URGENT -> R.color.rose_600
+                Priority.HIGH -> R.color.amber_600
+                Priority.NORMAL -> R.color.sky_600
+            }
+            tvPrio.setBackgroundColor(ContextCompat.getColor(this, color))
+        } else {
+            val undoneHabit = if (settings.habitFallback) habits.firstOrNull { !it.doneToday } else null
+            if (undoneHabit != null) {
+                tvTitle.text = undoneHabit.title
+                tvPrio.visibility = View.VISIBLE
+                tvPrio.text = "HABIT"
+                tvPrio.setBackgroundColor(ContextCompat.getColor(this, R.color.emerald_600))
+            } else {
+                tvTitle.text = if (ml) "എല്ലാ ടാസ്കുകളും തീർത്തു!" else "All priority tasks cleared!"
+                tvPrio.visibility = View.GONE
+            }
+        }
+
+        val rest = if (tasks.size > 1) tasks.subList(1, tasks.size) else emptyList()
+        findViewById<TextView>(R.id.tvQueueCount).text = rest.size.toString()
+        findViewById<TextView>(R.id.tvQueueEmpty).visibility = if (rest.isEmpty()) View.VISIBLE else View.GONE
+        taskAdapter.submitList(rest)
+
+        // Habits
+        val doneHabits = habits.count { it.doneToday }
+        val pct = if (habits.isNotEmpty()) (doneHabits * 100) / habits.size else 0
+        findViewById<TextView>(R.id.tvHabitProgress).text = "$doneHabits / ${habits.size} Done Today"
+        findViewById<TextView>(R.id.tvHabitPct).text = "$pct%"
+        habitAdapter.submitList(habits)
+
+        // Done
+        val doneList = store.getDone()
+        findViewById<TextView>(R.id.tvDoneHeader).text = "${doneList.size} Tasks Finished"
+        doneAdapter.submitList(doneList)
+
+        // Settings
+        findViewById<SwitchMaterial>(R.id.swHabitFallback).isChecked = settings.habitFallback
+        findViewById<SwitchMaterial>(R.id.swQuietHours).isChecked = settings.quietHours
+        findViewById<SwitchMaterial>(R.id.swVibrate).isChecked = settings.vibrate
+
+        val highlightInt = { id: Int, mins: Int ->
+            val btn = findViewById<Button>(id)
+            val active = settings.intervalMinutes == mins
+            btn.setBackgroundColor(ContextCompat.getColor(this, if (active) R.color.indigo_600 else R.color.slate_100))
+            btn.setTextColor(ContextCompat.getColor(this, if (active) R.color.white else R.color.slate_700))
+        }
+        highlightInt(R.id.btnInt60, 60)
+        highlightInt(R.id.btnInt30, 30)
+        highlightInt(R.id.btnInt120, 120)
+        highlightInt(R.id.btnInt1, 1)
+    }
+}
