@@ -19,8 +19,6 @@ import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
-import android.widget.Spinner
-import android.widget.AdapterView
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -38,6 +36,7 @@ import com.shibili.focuspulse.model.TimingMode
 import com.shibili.focuspulse.scheduler.ReminderScheduler
 import com.shibili.focuspulse.scheduler.TaskTimerScheduler
 import com.shibili.focuspulse.service.OverlayService
+import android.widget.NumberPicker
 import com.shibili.focuspulse.ui.DoneAdapter
 import com.shibili.focuspulse.ui.HabitAdapter
 import com.shibili.focuspulse.ui.TaskAdapter
@@ -51,8 +50,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var doneAdapter: DoneAdapter
 
     private var selectedPriority: Priority = Priority.URGENT
-    private var selectedTimingMode: TimingMode = TimingMode.STOPWATCH
-    private var selectedDurationMinutes: Int = 25
     private var captureHabitMode: Boolean = false
 
     private val timingTicker = Handler(Looper.getMainLooper())
@@ -197,29 +194,6 @@ class MainActivity : AppCompatActivity() {
             override fun afterTextChanged(s: android.text.Editable?) = Unit
         })
 
-        val durationChoices = listOf(1, 5, 10, 15, 20, 25, 30, 45, 60, 90, 120, 180)
-        val durationSpinner = findViewById<Spinner>(R.id.spTaskDuration)
-        durationSpinner.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            durationChoices.map { "$it min" }
-        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-        durationSpinner.setSelection(durationChoices.indexOf(selectedDurationMinutes).coerceAtLeast(0))
-        durationSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                selectedDurationMinutes = durationChoices.getOrElse(position) { 25 }
-            }
-        }
-        findViewById<Button>(R.id.btnModeTimer).setOnClickListener {
-            selectedTimingMode = TimingMode.TIMER
-            renderQuickControls()
-        }
-        findViewById<Button>(R.id.btnModeStopwatch).setOnClickListener {
-            selectedTimingMode = TimingMode.STOPWATCH
-            renderQuickControls()
-        }
-
         val submitQuick = {
             val text = etQuick.text.toString().trim()
             if (text.isNotEmpty()) {
@@ -227,7 +201,7 @@ class MainActivity : AppCompatActivity() {
                     store.addHabit(text)
                     Toast.makeText(this, "Habit added", Toast.LENGTH_SHORT).show()
                 } else {
-                    store.addTask(text, selectedPriority, selectedTimingMode, selectedDurationMinutes)
+                    store.addTask(text, selectedPriority)
                     Toast.makeText(this, "Task captured", Toast.LENGTH_SHORT).show()
                 }
                 etQuick.text.clear()
@@ -266,6 +240,15 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnPrioNormal).setOnClickListener {
             selectedPriority = Priority.NORMAL
             renderQuickControls()
+        }
+
+        findViewById<Button>(R.id.btnFocusClock).setOnClickListener {
+            val top = store.getTasks().firstOrNull()
+            if (top == null) {
+                Toast.makeText(this, "Add a task and move it to the top first", Toast.LENGTH_SHORT).show()
+            } else {
+                showFocusModePicker(top.id)
+            }
         }
 
         findViewById<Button>(R.id.btnSpotlightDone).setOnClickListener {
@@ -407,40 +390,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderQuickControls() {
-        val prioRow = findViewById<LinearLayout>(R.id.priorityRow)
-        prioRow.visibility = if (captureHabitMode) View.GONE else View.VISIBLE
-        findViewById<LinearLayout>(R.id.timingModeRow).visibility =
+        findViewById<LinearLayout>(R.id.priorityRow).visibility =
             if (captureHabitMode) View.GONE else View.VISIBLE
-        findViewById<Spinner>(R.id.spTaskDuration).visibility =
-            if (!captureHabitMode && selectedTimingMode == TimingMode.TIMER) View.VISIBLE else View.GONE
-
-        val btnTimer = findViewById<Button>(R.id.btnModeTimer)
-        val btnStopwatch = findViewById<Button>(R.id.btnModeStopwatch)
-        btnTimer.setBackgroundTintList(ContextCompat.getColorStateList(this,
-            if (selectedTimingMode == TimingMode.TIMER) R.color.indigo_600 else R.color.slate_100))
-        btnTimer.setTextColor(ContextCompat.getColor(this,
-            if (selectedTimingMode == TimingMode.TIMER) R.color.white else R.color.slate_700))
-        btnStopwatch.setBackgroundTintList(ContextCompat.getColorStateList(this,
-            if (selectedTimingMode == TimingMode.STOPWATCH) R.color.indigo_600 else R.color.slate_100))
-        btnStopwatch.setTextColor(ContextCompat.getColor(this,
-            if (selectedTimingMode == TimingMode.STOPWATCH) R.color.white else R.color.slate_700))
-
-        val btnU = findViewById<Button>(R.id.btnPrioUrgent)
-        val btnH = findViewById<Button>(R.id.btnPrioHigh)
-        val btnN = findViewById<Button>(R.id.btnPrioNormal)
-
-        btnU.setBackgroundColor(ContextCompat.getColor(this, if (selectedPriority == Priority.URGENT) R.color.rose_600 else R.color.slate_100))
-        btnU.setTextColor(ContextCompat.getColor(this, if (selectedPriority == Priority.URGENT) R.color.white else R.color.slate_700))
-
-        btnH.setBackgroundColor(ContextCompat.getColor(this, if (selectedPriority == Priority.HIGH) R.color.amber_600 else R.color.slate_100))
-        btnH.setTextColor(ContextCompat.getColor(this, if (selectedPriority == Priority.HIGH) R.color.white else R.color.slate_700))
-
-        btnN.setBackgroundColor(ContextCompat.getColor(this, if (selectedPriority == Priority.NORMAL) R.color.sky_600 else R.color.slate_100))
-        btnN.setTextColor(ContextCompat.getColor(this, if (selectedPriority == Priority.NORMAL) R.color.white else R.color.slate_700))
     }
 
     private fun renderAll() {
-        store.syncActiveTiming()
         TaskTimerScheduler.schedule(this)
         val settings = store.getSettings()
         val ml = settings.malayalamUi
@@ -466,8 +420,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSpotlightDone).text = if (ml) "ചെയ്തു തീർത്തു" else "Mark Done"
         findViewById<Button>(R.id.btnSpotlightSkip).text = if (ml) "മാറ്റിവയ്ക്കുക" else "Skip"
 
-        findViewById<TextView>(R.id.tvIntervalBadge).text =
-            if (settings.paused) "Paused" else "Every ${settings.intervalMinutes} min"
+        findViewById<Button>(R.id.btnFocusClock).contentDescription =
+            if (ml) "ഫോക്കസ് ടൈമർ തുറക്കുക" else "Open focus timer"
 
         renderQuickControls()
 
@@ -535,4 +489,38 @@ class MainActivity : AppCompatActivity() {
         highlightInt(R.id.btnInt120, 120)
         highlightInt(R.id.btnInt1, 1)
     }
+    private fun showFocusModePicker(taskId: String) {
+        val modes = arrayOf("Timer (countdown)", "Stopwatch (count up)")
+        AlertDialog.Builder(this)
+            .setTitle("Choose focus clock")
+            .setItems(modes) { _, which ->
+                if (which == 0) showTimerDurationPicker(taskId) else startFocus(taskId, TimingMode.STOPWATCH, 25)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showTimerDurationPicker(taskId: String) {
+        val picker = NumberPicker(this).apply {
+            minValue = 1
+            maxValue = 180
+            value = 25
+            setFormatter { "$it min" }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Choose timer duration")
+            .setView(picker)
+            .setPositiveButton("Start") { _, _ -> startFocus(taskId, TimingMode.TIMER, picker.value) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun startFocus(taskId: String, mode: TimingMode, minutes: Int) {
+        val started = store.startTaskTiming(taskId, mode, minutes) ?: return
+        TaskTimerScheduler.schedule(this)
+        val intent = Intent(this, FocusModeActivity::class.java).putExtra(FocusModeActivity.EXTRA_TASK_ID, started.id)
+        startActivity(intent)
+    }
+
+
 }
