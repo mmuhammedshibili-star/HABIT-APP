@@ -47,7 +47,7 @@ class TaskStore(context: Context) {
 
     fun addTask(title: String, priority: Priority) {
         val tasks = getTasks()
-        tasks.add(0, TaskItem("t_${System.currentTimeMillis()}", title.trim(), priority, nowTime()))
+        tasks.add(TaskItem("t_${System.currentTimeMillis()}", title.trim(), priority, nowTime()))
         saveTasks(tasks)
     }
 
@@ -76,11 +76,10 @@ class TaskStore(context: Context) {
         return null
     }
 
-    fun saveQueueOrder(orderedQueue: List<TaskItem>) {
-        val all = getTasks()
-        val spotlight = all.firstOrNull()
-        val reordered = if (spotlight != null) listOf(spotlight) + orderedQueue else orderedQueue
-        saveTasks(reordered)
+    // Manual order is the source of truth for priority and the next focus task.
+    // Persist the entire list, including the first (spotlight) task.
+    fun saveQueueOrder(orderedTasks: List<TaskItem>) {
+        saveTasks(orderedTasks)
     }
 
     fun reorderTasks(fromId: String, toId: String) {
