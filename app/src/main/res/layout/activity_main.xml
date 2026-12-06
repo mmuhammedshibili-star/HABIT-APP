@@ -174,7 +174,7 @@
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
-                        <EditText
+                        <AutoCompleteTextView
                             android:id="@+id/etQuickTask"
                             android:layout_width="0dp"
                             android:layout_height="46dp"
@@ -186,7 +186,9 @@
                             android:paddingHorizontal="12dp"
                             android:textColor="@color/slate_900"
                             android:textColorHint="@color/slate_500"
-                            android:textSize="14sp" />
+                            android:textSize="14sp"
+                            android:completionThreshold="1"
+                            android:dropDownHeight="wrap_content" />
 
                         <Button
                             android:id="@+id/btnQuickAdd"
@@ -201,6 +203,48 @@
                             android:textColor="@color/white"
                             android:textSize="20sp"
                             android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/timingModeRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnModeTimer"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="4dp"
+                            android:text="⏱ Timer"
+                            android:textSize="11sp" />
+
+                        <Button
+                            android:id="@+id/btnModeStopwatch"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1.15"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="4dp"
+                            android:text="◴ Stopwatch"
+                            android:textSize="11sp" />
+
+                        <Spinner
+                            android:id="@+id/spTaskDuration"
+                            android:layout_width="96dp"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_input"
+                            android:paddingHorizontal="4dp" />
                     </LinearLayout>
 
                     <LinearLayout
