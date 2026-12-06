@@ -41,6 +41,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".receiver.TaskTimerReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".receiver.BootReceiver"
             android:exported="true">
             <intent-filter>
