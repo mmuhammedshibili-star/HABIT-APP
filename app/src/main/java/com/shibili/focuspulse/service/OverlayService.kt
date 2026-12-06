@@ -94,6 +94,7 @@ class OverlayService : Service() {
         val settings = store.getSettings()
 
         if (tasks.isEmpty() && (!settings.habitFallback || undoneHabits.isEmpty())) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return
         }
