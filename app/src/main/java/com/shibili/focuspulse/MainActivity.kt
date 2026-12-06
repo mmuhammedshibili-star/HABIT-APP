@@ -409,6 +409,21 @@ class MainActivity : AppCompatActivity() {
     private fun renderQuickControls() {
         val prioRow = findViewById<LinearLayout>(R.id.priorityRow)
         prioRow.visibility = if (captureHabitMode) View.GONE else View.VISIBLE
+        findViewById<LinearLayout>(R.id.timingModeRow).visibility =
+            if (captureHabitMode) View.GONE else View.VISIBLE
+        findViewById<Spinner>(R.id.spTaskDuration).visibility =
+            if (!captureHabitMode && selectedTimingMode == TimingMode.TIMER) View.VISIBLE else View.GONE
+
+        val btnTimer = findViewById<Button>(R.id.btnModeTimer)
+        val btnStopwatch = findViewById<Button>(R.id.btnModeStopwatch)
+        btnTimer.setBackgroundTintList(ContextCompat.getColorStateList(this,
+            if (selectedTimingMode == TimingMode.TIMER) R.color.indigo_600 else R.color.slate_100))
+        btnTimer.setTextColor(ContextCompat.getColor(this,
+            if (selectedTimingMode == TimingMode.TIMER) R.color.white else R.color.slate_700))
+        btnStopwatch.setBackgroundTintList(ContextCompat.getColorStateList(this,
+            if (selectedTimingMode == TimingMode.STOPWATCH) R.color.indigo_600 else R.color.slate_100))
+        btnStopwatch.setTextColor(ContextCompat.getColor(this,
+            if (selectedTimingMode == TimingMode.STOPWATCH) R.color.white else R.color.slate_700))
 
         val btnU = findViewById<Button>(R.id.btnPrioUrgent)
         val btnH = findViewById<Button>(R.id.btnPrioHigh)
