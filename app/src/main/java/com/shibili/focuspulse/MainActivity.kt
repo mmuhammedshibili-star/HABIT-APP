@@ -397,7 +397,7 @@ class MainActivity : AppCompatActivity() {
             val top = tasks.first()
             tvTitle.text = top.title
             tvPrio.visibility = View.VISIBLE
-            tvPrio.text = top.priority.name
+            tvPrio.text = if (ml) "പ്രയോറിറ്റി #1" else "PRIORITY #1"
             val color = when (top.priority) {
                 Priority.URGENT -> R.color.rose_600
                 Priority.HIGH -> R.color.amber_600
@@ -417,10 +417,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val rest = if (tasks.size > 1) tasks.subList(1, tasks.size) else emptyList()
-        findViewById<TextView>(R.id.tvQueueCount).text = rest.size.toString()
-        findViewById<TextView>(R.id.tvQueueEmpty).visibility = if (rest.isEmpty()) View.VISIBLE else View.GONE
-        taskAdapter.submitList(rest)
+        findViewById<TextView>(R.id.tvQueueCount).text = tasks.size.toString()
+        findViewById<TextView>(R.id.tvQueueEmpty).visibility = if (tasks.isEmpty()) View.VISIBLE else View.GONE
+        // The complete ordered list is draggable. Its first item is also the spotlight task.
+        taskAdapter.submitList(tasks)
 
         // Habits
         val doneHabits = habits.count { it.doneToday }
