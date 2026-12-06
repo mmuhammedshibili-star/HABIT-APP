@@ -50,6 +50,16 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/tvItemDragHandle"
+        android:layout_width="32dp"
+        android:layout_height="44dp"
+        android:gravity="center"
+        android:text="☰"
+        android:textColor="@color/slate_500"
+        android:textSize="20sp"
+        android:contentDescription="Hold and drag to change task priority" />
+
     <Button
         android:id="@+id/btnItemFocus"
         style="@style/Widget.Material3.Button.TextButton"
