@@ -24,6 +24,8 @@ class TaskStore(context: Context) {
         private const val KEY_DONE = "done"
         private const val KEY_SETTINGS = "settings"
         private const val KEY_LAST_DAY = "last_habit_day"
+        private const val KEY_TASK_HISTORY = "task_name_history"
+        private const val KEY_ACTIVE_TASK_ID = "active_timed_task_id"
     }
 
     fun nowTime(): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
@@ -45,10 +47,138 @@ class TaskStore(context: Context) {
         prefs.edit().putString(KEY_TASKS, gson.toJson(tasks)).apply()
     }
 
-    fun addTask(title: String, priority: Priority) {
+    fun addTask(
+        title: String,
+        priority: Priority,
+        timingMode: TimingMode = TimingMode.STOPWATCH,
+        durationMinutes: Int = 25
+    ) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return
         val tasks = getTasks()
-        tasks.add(TaskItem("t_${System.currentTimeMillis()}", title.trim(), priority, nowTime()))
+        tasks.add(
+            TaskItem(
+                "t_${System.currentTimeMillis()}",
+                cleanTitle,
+                priority,
+                nowTime(),
+                timingMode,
+                durationMinutes.coerceIn(1, 360),
+                if (timingMode == TimingMode.TIMER) durationMinutes.coerceIn(1, 360) * 60_000L else null
+            )
+        )
         saveTasks(tasks)
+        rememberTaskName(cleanTitle)
+    }
+
+    fun rememberTaskName(title: String) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        val names = getTaskHistory().toMutableList()
+        names.removeAll { it.equals(clean, ignoreCase = true) }
+        names.add(0, clean)
+        prefs.edit().putString(KEY_TASK_HISTORY, gson.toJson(names.take(100))).apply()
+    }
+
+    fun getTaskHistory(): List<String> {
+        val raw = prefs.getString(KEY_TASK_HISTORY, null) ?: return emptyList()
+        val type = object : TypeToken<List<String>>() {}.type
+        return try { gson.fromJson<List<String>>(raw, type) ?: emptyList() }
+        catch (_: Exception) { emptyList() }
+    }
+
+    fun getTaskSuggestions(prefix: String): List<String> {
+        val query = prefix.trim()
+        if (query.isEmpty()) return emptyList()
+        return getTaskHistory().filter { it.startsWith(query, ignoreCase = true) }.take(8)
+    }
+
+    private fun durationFor(task: TaskItem): Int =
+        task.durationMinutes.takeIf { it in 1..360 } ?: 25
+
+    /**
+     * Keeps one task active at a time. When the queue head changes, the old task
+     * is paused and its remaining/elapsed time is persisted before the new head starts.
+     */
+    fun syncActiveTiming(now: Long = System.currentTimeMillis()) {
+        val tasks = getTasks()
+        val oldActiveId = prefs.getString(KEY_ACTIVE_TASK_ID, null)
+        val newActiveId = tasks.firstOrNull()?.id
+
+        if (oldActiveId != newActiveId) {
+            if (oldActiveId != null) {
+                val oldIndex = tasks.indexOfFirst { it.id == oldActiveId }
+                if (oldIndex >= 0) {
+                    val old = tasks[oldIndex]
+                    val started = old.startedAtMillis
+                    if (started != null) {
+                        val mode = old.timingMode ?: TimingMode.STOPWATCH
+                        tasks[oldIndex] = if (mode == TimingMode.TIMER) {
+                            val remaining = ((old.timerEndAtMillis ?: now) - now).coerceAtLeast(0L)
+                            old.copy(startedAtMillis = null, timerEndAtMillis = null, remainingMillis = remaining)
+                        } else {
+                            old.copy(
+                                startedAtMillis = null,
+                                elapsedMillis = old.elapsedMillis + (now - started).coerceAtLeast(0L)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (newActiveId != null) {
+                val topIndex = tasks.indexOfFirst { it.id == newActiveId }
+                val top = tasks[topIndex]
+                if (top.startedAtMillis == null) {
+                    val mode = top.timingMode ?: TimingMode.STOPWATCH
+                    val duration = durationFor(top) * 60_000L
+                    val remaining = top.remainingMillis ?: duration
+                    tasks[topIndex] = top.copy(
+                        timingMode = mode,
+                        durationMinutes = durationFor(top),
+                        remainingMillis = if (mode == TimingMode.TIMER) remaining else top.remainingMillis,
+                        startedAtMillis = now,
+                        timerEndAtMillis = if (mode == TimingMode.TIMER) now + remaining else null
+                    )
+                }
+            }
+            saveTasks(tasks)
+            prefs.edit().putString(KEY_ACTIVE_TASK_ID, newActiveId).apply()
+        } else {
+            val top = tasks.firstOrNull()
+            if (top != null && top.startedAtMillis == null) {
+                val mode = top.timingMode ?: TimingMode.STOPWATCH
+                val duration = durationFor(top) * 60_000L
+                val remaining = top.remainingMillis ?: duration
+                tasks[0] = top.copy(
+                    timingMode = mode,
+                    durationMinutes = durationFor(top),
+                    remainingMillis = if (mode == TimingMode.TIMER) remaining else top.remainingMillis,
+                    startedAtMillis = now,
+                    timerEndAtMillis = if (mode == TimingMode.TIMER) now + remaining else null
+                )
+                saveTasks(tasks)
+            }
+        }
+    }
+
+    fun continueTopTimer(): TaskItem? {
+        val tasks = getTasks()
+        if (tasks.isEmpty()) return null
+        val top = tasks.first()
+        if ((top.timingMode ?: TimingMode.STOPWATCH) != TimingMode.TIMER) return null
+        val duration = durationFor(top) * 60_000L
+        val now = System.currentTimeMillis()
+        val updated = top.copy(
+            remainingMillis = duration,
+            elapsedMillis = 0L,
+            startedAtMillis = now,
+            timerEndAtMillis = now + duration
+        )
+        tasks[0] = updated
+        saveTasks(tasks)
+        prefs.edit().putString(KEY_ACTIVE_TASK_ID, updated.id).apply()
+        return updated
     }
 
     fun completeTopTask(): TaskItem? {
