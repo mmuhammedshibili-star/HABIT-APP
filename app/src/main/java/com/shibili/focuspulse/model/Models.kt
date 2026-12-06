@@ -41,5 +41,6 @@ data class AppSettings(
     val habitFallback: Boolean = true,
     val quietHours: Boolean = true,
     val vibrate: Boolean = true,
-    val malayalamUi: Boolean = false
+    val malayalamUi: Boolean = false,
+    val timerSound: String? = "uploaded"
 )
