@@ -206,48 +206,6 @@
                     </LinearLayout>
 
                     <LinearLayout
-                        android:id="@+id/timingModeRow"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <Button
-                            android:id="@+id/btnModeTimer"
-                            android:layout_width="0dp"
-                            android:layout_height="36dp"
-                            android:layout_weight="1"
-                            android:insetTop="0dp"
-                            android:insetBottom="0dp"
-                            android:minWidth="0dp"
-                            android:paddingHorizontal="4dp"
-                            android:text="⏱ Timer"
-                            android:textSize="11sp" />
-
-                        <Button
-                            android:id="@+id/btnModeStopwatch"
-                            android:layout_width="0dp"
-                            android:layout_height="36dp"
-                            android:layout_marginStart="6dp"
-                            android:layout_weight="1.15"
-                            android:insetTop="0dp"
-                            android:insetBottom="0dp"
-                            android:minWidth="0dp"
-                            android:paddingHorizontal="4dp"
-                            android:text="◴ Stopwatch"
-                            android:textSize="11sp" />
-
-                        <Spinner
-                            android:id="@+id/spTaskDuration"
-                            android:layout_width="96dp"
-                            android:layout_height="36dp"
-                            android:layout_marginStart="6dp"
-                            android:background="@drawable/bg_input"
-                            android:paddingHorizontal="4dp" />
-                    </LinearLayout>
-
-                    <LinearLayout
                         android:id="@+id/priorityRow"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -312,14 +270,17 @@
                             android:textSize="11sp"
                             android:textStyle="bold" />
 
-                        <TextView
-                            android:id="@+id/tvIntervalBadge"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Every 1 hr"
+                        <Button
+                            android:id="@+id/btnFocusClock"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="44dp"
+                            android:layout_height="40dp"
+                            android:minWidth="0dp"
+                            android:padding="0dp"
+                            android:text="◷"
                             android:textColor="#E0E7FF"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
+                            android:textSize="22sp"
+                            app:strokeColor="#818CF8" />
                     </LinearLayout>
 
                     <TextView
