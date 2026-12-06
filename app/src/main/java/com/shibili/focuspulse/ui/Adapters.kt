@@ -29,6 +29,15 @@ class TaskAdapter(
         notifyDataSetChanged()
     }
 
+    fun moveItem(fromPosition: Int, toPosition: Int) {
+        if (fromPosition !in items.indices || toPosition !in items.indices) return
+        val moved = items.removeAt(fromPosition)
+        items.add(toPosition, moved)
+        notifyItemMoved(fromPosition, toPosition)
+    }
+
+    fun currentItems(): List<TaskItem> = items.toList()
+
     class VH(v: View) : RecyclerView.ViewHolder(v) {
         val tvPriority: TextView = v.findViewById(R.id.tvItemPriority)
         val tvTime: TextView = v.findViewById(R.id.tvItemTime)
