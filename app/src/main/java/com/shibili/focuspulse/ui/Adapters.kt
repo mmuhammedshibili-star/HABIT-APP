@@ -71,16 +71,18 @@ class TaskAdapter(
         val ctx = holder.itemView.context
         holder.tvTitle.text = item.title
         val now = System.currentTimeMillis()
-        val mode = item.timingMode ?: TimingMode.STOPWATCH
-        val duration = item.durationMinutes.takeIf { it in 1..360 } ?: 25
-        val timingText = if (item.startedAtMillis == null) {
-            if (mode == TimingMode.TIMER) "⏱ Timer • $duration min" else "◴ Stopwatch • ready"
-        } else if (mode == TimingMode.TIMER) {
-            val remaining = ((item.timerEndAtMillis ?: now) - now).coerceAtLeast(0L)
-            "⏱ ${formatClock(remaining)} left"
-        } else {
-            val elapsed = item.elapsedMillis + (now - item.startedAtMillis).coerceAtLeast(0L)
-            "◴ ${formatClock(elapsed)}"
+        val mode = item.timingMode
+        val timingText = when {
+            mode == null -> item.createdAt
+            item.startedAtMillis == null -> if (mode == TimingMode.TIMER) "⏱ Timer paused" else "◴ Stopwatch paused"
+            mode == TimingMode.TIMER -> {
+                val remaining = ((item.timerEndAtMillis ?: now) - now).coerceAtLeast(0L)
+                "⏱ ${formatClock(remaining)} left"
+            }
+            else -> {
+                val elapsed = item.elapsedMillis + (now - item.startedAtMillis).coerceAtLeast(0L)
+                "◴ ${formatClock(elapsed)}"
+            }
         }
         holder.tvTime.text = timingText
         holder.tvPriority.text = "P${position + 1} • ${item.priority.name}"
