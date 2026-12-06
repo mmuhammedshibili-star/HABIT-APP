@@ -256,15 +256,18 @@ class OverlayService : Service() {
 
         try {
             if (timerExpired) {
+                view.isFocusable = true
                 view.isFocusableInTouchMode = true
-                view.requestFocus()
                 view.setOnKeyListener { _, keyCode, _ ->
                     // Timer-expiry prompt is intentionally non-dismissible until a choice is made.
                     keyCode == android.view.KeyEvent.KEYCODE_BACK
                 }
             }
             wm.addView(view, params)
-            if (timerExpired) startAlarmSound()
+            if (timerExpired) {
+                view.requestFocus()
+                startAlarmSound()
+            }
         } catch (_: Exception) {
             showFallbackNotification(store, timerExpired, requestedTimerTaskId)
             stopForeground(STOP_FOREGROUND_REMOVE)
