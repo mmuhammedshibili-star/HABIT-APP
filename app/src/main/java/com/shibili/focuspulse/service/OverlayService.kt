@@ -29,6 +29,7 @@ import com.shibili.focuspulse.MainActivity
 import com.shibili.focuspulse.R
 import com.shibili.focuspulse.data.TaskStore
 import com.shibili.focuspulse.model.Priority
+import com.shibili.focuspulse.model.TimingMode
 import com.shibili.focuspulse.scheduler.ReminderScheduler
 import com.shibili.focuspulse.scheduler.TaskTimerScheduler
 
@@ -187,7 +188,10 @@ class OverlayService : Service() {
 
         btnSnooze.setOnClickListener {
             if (timerExpired) {
-                requestedTimerTaskId?.let { store.resumeTaskTiming(it) }
+                requestedTimerTaskId?.let { id ->
+                    val task = store.getTasks().firstOrNull { it.id == id }
+                    if (task != null) store.startTaskTiming(id, TimingMode.TIMER, task.durationMinutes)
+                }
                 TaskTimerScheduler.schedule(this)
                 sendBroadcast(Intent(TaskStore.ACTION_DATA_UPDATED).setPackage(packageName))
             } else {
