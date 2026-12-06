@@ -82,7 +82,17 @@ class TaskStore(context: Context) {
     }
 
     fun getTaskHistory(): List<String> {
-        val raw = prefs.getString(KEY_TASK_HISTORY, null) ?: return emptyList()
+        val raw = prefs.getString(KEY_TASK_HISTORY, null)
+        if (raw == null) {
+            // On upgrade, seed suggestions from tasks already in the user's local queue and Done list.
+            val seeded = (getTasks().map { it.title } + getDone().map { it.title })
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinctBy { it.lowercase(Locale.getDefault()) }
+                .take(100)
+            prefs.edit().putString(KEY_TASK_HISTORY, gson.toJson(seeded)).apply()
+            return seeded
+        }
         val type = object : TypeToken<List<String>>() {}.type
         return try { gson.fromJson<List<String>>(raw, type) ?: emptyList() }
         catch (_: Exception) { emptyList() }
