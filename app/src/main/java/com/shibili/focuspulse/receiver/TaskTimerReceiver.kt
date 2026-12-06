@@ -12,9 +12,9 @@ import com.shibili.focuspulse.service.OverlayService
 class TaskTimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val store = TaskStore(context)
-        val active = store.getTasks().firstOrNull {
+        val active = store.getTasks().filter {
             it.startedAtMillis != null && (it.timingMode ?: TimingMode.STOPWATCH) == TimingMode.TIMER
-        } ?: return
+        }.minByOrNull { it.timerEndAtMillis ?: Long.MAX_VALUE } ?: return
 
         val endAt = active.timerEndAtMillis ?: return
         if (endAt > System.currentTimeMillis()) {
