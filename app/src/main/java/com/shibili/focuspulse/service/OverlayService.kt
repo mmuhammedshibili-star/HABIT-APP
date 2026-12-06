@@ -9,6 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.IBinder
 import android.os.VibrationEffect
@@ -27,16 +30,20 @@ import com.shibili.focuspulse.R
 import com.shibili.focuspulse.data.TaskStore
 import com.shibili.focuspulse.model.Priority
 import com.shibili.focuspulse.scheduler.ReminderScheduler
+import com.shibili.focuspulse.scheduler.TaskTimerScheduler
 
 class OverlayService : Service() {
 
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
+    private var alarmPlayer: MediaPlayer? = null
 
     companion object {
         private const val CHANNEL_ID = "focuspulse_reminder_channel"
         private const val NOTIF_ID = 2001
         private const val FALLBACK_NOTIF_ID = 2002
+        const val ACTION_TIMER_EXPIRED = "com.shibili.focuspulse.TIMER_EXPIRED"
+        const val EXTRA_TIMER_TASK_ID = "timer_task_id"
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -55,8 +62,9 @@ class OverlayService : Service() {
             vibrateBriefly()
         }
 
+        val timerExpired = intent?.action == ACTION_TIMER_EXPIRED
         if (Settings.canDrawOverlays(this)) {
-            showOverlayPopup()
+            showOverlayPopup(timerExpired)
         } else {
             showFallbackNotification(store)
             stopSelf()
@@ -64,11 +72,23 @@ class OverlayService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun showOverlayPopup() {
+    private fun showOverlayPopup(timerExpired: Boolean = false) {
         removeOverlay()
 
         val store = TaskStore(this)
+        store.syncActiveTiming()
         val tasks = store.getTasks()
+        if (timerExpired) {
+            val requestedId = intent?.getStringExtra(EXTRA_TIMER_TASK_ID)
+            val top = tasks.firstOrNull()
+            if (top == null || (requestedId != null && requestedId != top.id) ||
+                (top.timerEndAtMillis ?: Long.MAX_VALUE) > System.currentTimeMillis()) {
+                TaskTimerScheduler.schedule(this)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return
+            }
+        }
         val undoneHabits = store.getHabits().filter { !it.doneToday }
         val settings = store.getSettings()
 
@@ -109,6 +129,16 @@ class OverlayService : Service() {
             val rem = (tasks.size - 1).coerceAtLeast(0)
             tvMeta.text = if (rem > 0) "$rem more task(s) waiting after this" else "Last pending task!"
             btnDone.text = if (settings.malayalamUi) "ചെയ്തു തീർത്തു! അടുത്തതിലേക്ക്" else "Done! Move to Next Task"
+            if (timerExpired) {
+                tvPriority.text = if (settings.malayalamUi) "സമയം കഴിഞ്ഞു" else "TIME IS UP"
+                tvPriority.setBackgroundColor(ContextCompat.getColor(this, R.color.amber_600))
+                tvPrompt.text = if (settings.malayalamUi) "ടാസ്കിനായി അനുവദിച്ച സമയം കഴിഞ്ഞു" else "YOUR ALLOCATED TASK TIME HAS ENDED"
+                tvMeta.text = if (settings.malayalamUi) "ഇനി തുടരണമോ, പൂർത്തിയാക്കണോ?" else "Would you like to continue or mark it completed?"
+                btnDone.text = if (settings.malayalamUi) "ടാസ്ക് പൂർത്തിയായി" else "Task Completed"
+                btnSnooze.text = if (settings.malayalamUi) "തുടരുക" else "Continue (+ same time)"
+                btnNext.visibility = View.GONE
+                btnDismiss.visibility = View.GONE
+            }
         } else {
             val habit = undoneHabits.first()
             tvTitle.text = habit.title
@@ -120,6 +150,14 @@ class OverlayService : Service() {
         }
 
         btnDone.setOnClickListener {
+            if (timerExpired) {
+                store.completeTopTask()
+                store.syncActiveTiming()
+                TaskTimerScheduler.schedule(this)
+                sendBroadcast(Intent(TaskStore.ACTION_DATA_UPDATED).setPackage(packageName))
+                closeAndStop()
+                return@setOnClickListener
+            }
             val completedTitle = if (isTaskMode) {
                 store.completeTopTask()?.title ?: tvTitle.text.toString()
             } else {
@@ -129,6 +167,8 @@ class OverlayService : Service() {
             }
             sendBroadcast(Intent(TaskStore.ACTION_DATA_UPDATED).setPackage(packageName))
             ReminderScheduler.scheduleNext(this)
+            store.syncActiveTiming()
+            TaskTimerScheduler.schedule(this)
 
             val quote = listOf(
                 "Small steps every day lead to big changes.",
@@ -147,13 +187,22 @@ class OverlayService : Service() {
         }
 
         btnSnooze.setOnClickListener {
-            ReminderScheduler.scheduleNext(this, overrideMinutes = 15)
+            if (timerExpired) {
+                store.continueTopTimer()
+                store.syncActiveTiming()
+                TaskTimerScheduler.schedule(this)
+                sendBroadcast(Intent(TaskStore.ACTION_DATA_UPDATED).setPackage(packageName))
+            } else {
+                ReminderScheduler.scheduleNext(this, overrideMinutes = 15)
+            }
             closeAndStop()
         }
 
         btnNext.setOnClickListener {
             if (isTaskMode && tasks.size > 1) {
                 store.skipTopTask()
+                store.syncActiveTiming()
+                TaskTimerScheduler.schedule(this)
                 sendBroadcast(Intent(TaskStore.ACTION_DATA_UPDATED).setPackage(packageName))
                 showOverlayPopup()
             } else {
@@ -184,16 +233,54 @@ class OverlayService : Service() {
 
         try {
             wm.addView(view, params)
+            if (timerExpired) startAlarmSound()
         } catch (_: Exception) {
             showFallbackNotification(store)
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
 
     private fun closeAndStop() {
+        stopAlarmSound()
         removeOverlay()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun startAlarmSound() {
+        stopAlarmSound()
+        try {
+            val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                ?: return
+            alarmPlayer = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                setDataSource(this@OverlayService, alarmUri)
+                isLooping = true
+                prepare()
+                start()
+            }
+        } catch (_: Exception) {
+            stopAlarmSound()
+        }
+    }
+
+    private fun stopAlarmSound() {
+        try {
+            alarmPlayer?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            alarmPlayer?.release()
+        } catch (_: Exception) {
+        }
+        alarmPlayer = null
     }
 
     private fun removeOverlay() {
@@ -207,6 +294,7 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        stopAlarmSound()
         removeOverlay()
         super.onDestroy()
     }
