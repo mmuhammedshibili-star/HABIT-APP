@@ -12,6 +12,7 @@ import android.graphics.PixelFormat
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.VibrationEffect
@@ -41,7 +42,7 @@ class OverlayService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "focuspulse_reminder_channel"
-        private const val TIMER_CHANNEL_ID = "focuspulse_timer_alarm_channel"
+        private const val TIMER_CHANNEL_ID = "focuspulse_timer_alarm_channel_v2"
         private const val NOTIF_ID = 2001
         private const val FALLBACK_NOTIF_ID = 2002
         const val ACTION_TIMER_EXPIRED = "com.shibili.focuspulse.TIMER_EXPIRED"
@@ -282,21 +283,29 @@ class OverlayService : Service() {
         stopSelf()
     }
 
+    private fun timerSoundUri(): Uri? {
+        return if (TaskStore(this).getSettings().timerSound == "device") {
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        } else {
+            Uri.parse("android.resource://$packageName/${R.raw.timer_notification}")
+        }
+    }
+
     private fun startAlarmSound() {
         stopAlarmSound()
         try {
-            val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                ?: return
+            val soundUri = timerSoundUri() ?: return
             alarmPlayer = MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                 )
-                setDataSource(this@OverlayService, alarmUri)
-                isLooping = true
+                setDataSource(this@OverlayService, soundUri)
+                isLooping = false
+                setOnCompletionListener { stopAlarmSound() }
                 prepare()
                 start()
             }
@@ -360,8 +369,7 @@ class OverlayService : Service() {
             nm.createNotificationChannel(reminderChannel)
 
             if (timerAlarm) {
-                val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                val alarmUri = timerSoundUri()
                 val alarmAttributes = AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
