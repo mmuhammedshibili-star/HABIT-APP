@@ -111,66 +111,90 @@ class TaskStore(context: Context) {
      * Keeps one task active at a time. When the queue head changes, the old task
      * is paused and its remaining/elapsed time is persisted before the new head starts.
      */
-    fun syncActiveTiming(now: Long = System.currentTimeMillis()) {
+    // Timers are user-started from the Focus card; rendering the queue never starts them.
+    fun syncActiveTiming(now: Long = System.currentTimeMillis()) = Unit
+
+    fun startTaskTiming(id: String, mode: TimingMode, durationMinutes: Int): TaskItem? {
         val tasks = getTasks()
-        val oldActiveId = prefs.getString(KEY_ACTIVE_TASK_ID, null)
-        val newActiveId = tasks.firstOrNull()?.id
+        val index = tasks.indexOfFirst { it.id == id }
+        if (index < 0) return null
+        val now = System.currentTimeMillis()
+        val duration = durationMinutes.coerceIn(1, 360)
+        val item = tasks[index].copy(
+            timingMode = mode,
+            durationMinutes = duration,
+            remainingMillis = if (mode == TimingMode.TIMER) duration * 60_000L else null,
+            elapsedMillis = 0L,
+            startedAtMillis = now,
+            timerEndAtMillis = if (mode == TimingMode.TIMER) now + duration * 60_000L else null
+        )
+        tasks[index] = item
+        saveTasks(tasks)
+        prefs.edit().putString(KEY_ACTIVE_TASK_ID, id).apply()
+        return item
+    }
 
-        if (oldActiveId != newActiveId) {
-            if (oldActiveId != null) {
-                val oldIndex = tasks.indexOfFirst { it.id == oldActiveId }
-                if (oldIndex >= 0) {
-                    val old = tasks[oldIndex]
-                    val started = old.startedAtMillis
-                    if (started != null) {
-                        val mode = old.timingMode ?: TimingMode.STOPWATCH
-                        tasks[oldIndex] = if (mode == TimingMode.TIMER) {
-                            val remaining = ((old.timerEndAtMillis ?: now) - now).coerceAtLeast(0L)
-                            old.copy(startedAtMillis = null, timerEndAtMillis = null, remainingMillis = remaining)
-                        } else {
-                            old.copy(
-                                startedAtMillis = null,
-                                elapsedMillis = old.elapsedMillis + (now - started).coerceAtLeast(0L)
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (newActiveId != null) {
-                val topIndex = tasks.indexOfFirst { it.id == newActiveId }
-                val top = tasks[topIndex]
-                if (top.startedAtMillis == null) {
-                    val mode = top.timingMode ?: TimingMode.STOPWATCH
-                    val duration = durationFor(top) * 60_000L
-                    val remaining = top.remainingMillis ?: duration
-                    tasks[topIndex] = top.copy(
-                        timingMode = mode,
-                        durationMinutes = durationFor(top),
-                        remainingMillis = if (mode == TimingMode.TIMER) remaining else top.remainingMillis,
-                        startedAtMillis = now,
-                        timerEndAtMillis = if (mode == TimingMode.TIMER) now + remaining else null
-                    )
-                }
-            }
-            saveTasks(tasks)
-            prefs.edit().putString(KEY_ACTIVE_TASK_ID, newActiveId).apply()
+    fun pauseTaskTiming(id: String): TaskItem? {
+        val tasks = getTasks()
+        val index = tasks.indexOfFirst { it.id == id }
+        if (index < 0) return null
+        val item = tasks[index]
+        val started = item.startedAtMillis ?: return item
+        val now = System.currentTimeMillis()
+        val mode = item.timingMode ?: TimingMode.STOPWATCH
+        val paused = if (mode == TimingMode.TIMER) {
+            val remaining = ((item.timerEndAtMillis ?: now) - now).coerceAtLeast(0L)
+            item.copy(startedAtMillis = null, timerEndAtMillis = null, remainingMillis = remaining)
         } else {
-            val top = tasks.firstOrNull()
-            if (top != null && top.startedAtMillis == null) {
-                val mode = top.timingMode ?: TimingMode.STOPWATCH
-                val duration = durationFor(top) * 60_000L
-                val remaining = top.remainingMillis ?: duration
-                tasks[0] = top.copy(
-                    timingMode = mode,
-                    durationMinutes = durationFor(top),
-                    remainingMillis = if (mode == TimingMode.TIMER) remaining else top.remainingMillis,
-                    startedAtMillis = now,
-                    timerEndAtMillis = if (mode == TimingMode.TIMER) now + remaining else null
-                )
-                saveTasks(tasks)
-            }
+            item.copy(startedAtMillis = null, elapsedMillis = item.elapsedMillis + (now - started).coerceAtLeast(0L))
         }
+        tasks[index] = paused
+        saveTasks(tasks)
+        return paused
+    }
+
+    fun resumeTaskTiming(id: String): TaskItem? {
+        val tasks = getTasks()
+        val index = tasks.indexOfFirst { it.id == id }
+        if (index < 0) return null
+        val item = tasks[index]
+        if (item.startedAtMillis != null) return item
+        val now = System.currentTimeMillis()
+        val mode = item.timingMode ?: TimingMode.STOPWATCH
+        val remaining = item.remainingMillis ?: item.durationMinutes.coerceIn(1, 360) * 60_000L
+        val resumed = item.copy(
+            startedAtMillis = now,
+            timerEndAtMillis = if (mode == TimingMode.TIMER) now + remaining else null
+        )
+        tasks[index] = resumed
+        saveTasks(tasks)
+        return resumed
+    }
+
+    fun stopTaskTiming(id: String): TaskItem? {
+        val tasks = getTasks()
+        val index = tasks.indexOfFirst { it.id == id }
+        if (index < 0) return null
+        val item = tasks[index]
+        val stopped = if (item.startedAtMillis != null) {
+            val now = System.currentTimeMillis()
+            if ((item.timingMode ?: TimingMode.STOPWATCH) == TimingMode.TIMER) {
+                item.copy(startedAtMillis = null, timerEndAtMillis = null,
+                    remainingMillis = ((item.timerEndAtMillis ?: now) - now).coerceAtLeast(0L))
+            } else {
+                item.copy(startedAtMillis = null, elapsedMillis = item.elapsedMillis + (now - item.startedAtMillis).coerceAtLeast(0L))
+            }
+        } else item
+        tasks[index] = stopped.copy(timingMode = null, remainingMillis = null, elapsedMillis = 0L,
+            startedAtMillis = null, timerEndAtMillis = null)
+        saveTasks(tasks)
+        prefs.edit().remove(KEY_ACTIVE_TASK_ID).apply()
+        return tasks[index]
+    }
+
+    fun continueTopTimer(): TaskItem? {
+        val top = getTasks().firstOrNull() ?: return null
+        return startTaskTiming(top.id, TimingMode.TIMER, top.durationMinutes)
     }
 
     fun continueTopTimer(): TaskItem? {
