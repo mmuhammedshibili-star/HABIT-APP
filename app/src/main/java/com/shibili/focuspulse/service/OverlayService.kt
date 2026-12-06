@@ -76,13 +76,12 @@ class OverlayService : Service() {
         removeOverlay()
 
         val store = TaskStore(this)
-        store.syncActiveTiming()
         val tasks = store.getTasks()
+        val timerTask = if (timerExpired) tasks.firstOrNull { it.id == requestedTimerTaskId } else null
         if (timerExpired) {
-            val requestedId = requestedTimerTaskId
-            val top = tasks.firstOrNull()
-            if (top == null || (requestedId != null && requestedId != top.id) ||
-                (top.timerEndAtMillis ?: Long.MAX_VALUE) > System.currentTimeMillis()) {
+            val target = timerTask
+            if (target == null || target.startedAtMillis == null ||
+                (target.timerEndAtMillis ?: Long.MAX_VALUE) > System.currentTimeMillis()) {
                 TaskTimerScheduler.schedule(this)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -115,8 +114,9 @@ class OverlayService : Service() {
         val btnDismiss = view.findViewById<Button>(R.id.btnOverlayDismiss)
 
         val isTaskMode = tasks.isNotEmpty()
-        if (isTaskMode) {
-            val top = tasks.first()
+        val displayedTask = timerTask ?: tasks.firstOrNull()
+        if (isTaskMode && displayedTask != null) {
+            val top = displayedTask
             tvTitle.text = top.title
             tvPrompt.text = if (settings.malayalamUi) "ഇപ്പോൾ ചെയ്യേണ്ട പ്രധാന ടാസ്ക്" else "YOUR #1 PRIORITY TASK RIGHT NOW"
             tvPriority.text = top.priority.name
@@ -151,15 +151,15 @@ class OverlayService : Service() {
 
         btnDone.setOnClickListener {
             if (timerExpired) {
-                store.completeTopTask()
-                store.syncActiveTiming()
+                requestedTimerTaskId?.let { store.completeTaskById(it) }
                 TaskTimerScheduler.schedule(this)
                 sendBroadcast(Intent(TaskStore.ACTION_DATA_UPDATED).setPackage(packageName))
                 closeAndStop()
                 return@setOnClickListener
             }
             val completedTitle = if (isTaskMode) {
-                store.completeTopTask()?.title ?: tvTitle.text.toString()
+                (if (timerExpired) requestedTimerTaskId?.let { store.completeTaskById(it) }
+                    else store.completeTopTask())?.title ?: tvTitle.text.toString()
             } else {
                 val habit = undoneHabits.first()
                 store.toggleHabit(habit.id)
@@ -167,7 +167,6 @@ class OverlayService : Service() {
             }
             sendBroadcast(Intent(TaskStore.ACTION_DATA_UPDATED).setPackage(packageName))
             ReminderScheduler.scheduleNext(this)
-            store.syncActiveTiming()
             TaskTimerScheduler.schedule(this)
 
             val quote = listOf(
@@ -188,8 +187,7 @@ class OverlayService : Service() {
 
         btnSnooze.setOnClickListener {
             if (timerExpired) {
-                store.continueTopTimer()
-                store.syncActiveTiming()
+                requestedTimerTaskId?.let { store.resumeTaskTiming(it) }
                 TaskTimerScheduler.schedule(this)
                 sendBroadcast(Intent(TaskStore.ACTION_DATA_UPDATED).setPackage(packageName))
             } else {
@@ -201,7 +199,6 @@ class OverlayService : Service() {
         btnNext.setOnClickListener {
             if (isTaskMode && tasks.size > 1) {
                 store.skipTopTask()
-                store.syncActiveTiming()
                 TaskTimerScheduler.schedule(this)
                 sendBroadcast(Intent(TaskStore.ACTION_DATA_UPDATED).setPackage(packageName))
                 showOverlayPopup()
