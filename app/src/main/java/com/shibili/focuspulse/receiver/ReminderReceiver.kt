@@ -21,6 +21,9 @@ class ReminderReceiver : BroadcastReceiver() {
         if (settings.paused) return
         if (settings.quietHours && isQuietHourNow()) return
 
+        // Do not interrupt an active full-screen focus session with an hourly reminder.
+        if (store.getTasks().any { it.startedAtMillis != null }) return
+
         val hasTask = store.getTasks().isNotEmpty()
         val hasHabit = settings.habitFallback && store.getHabits().any { !it.doneToday }
         if (!hasTask && !hasHabit) return
