@@ -115,6 +115,7 @@ class OverlayService : Service() {
         val btnSnooze = view.findViewById<Button>(R.id.btnOverlaySnooze)
         val btnNext = view.findViewById<Button>(R.id.btnOverlayNext)
         val btnDismiss = view.findViewById<Button>(R.id.btnOverlayDismiss)
+        val timeOptions = view.findViewById<View>(R.id.llOverlayTimeOptions)
 
         val isTaskMode = tasks.isNotEmpty()
         val displayedTask = timerTask ?: tasks.firstOrNull()
@@ -141,6 +142,9 @@ class OverlayService : Service() {
                 btnSnooze.text = if (settings.malayalamUi) "തുടരുക" else "Continue (+ same time)"
                 btnNext.visibility = View.GONE
                 btnDismiss.visibility = View.GONE
+                timeOptions.visibility = View.GONE
+                btnSnooze.text = if (settings.malayalamUi) "സമയം കൂട്ടുക" else "Add Time"
+                btnDone.text = if (settings.malayalamUi) "ചെയ്തു കഴിഞ്ഞു" else "Task Completed"
             }
         } else {
             val habit = undoneHabits.first()
@@ -190,17 +194,32 @@ class OverlayService : Service() {
 
         btnSnooze.setOnClickListener {
             if (timerExpired) {
-                requestedTimerTaskId?.let { id ->
-                    val task = store.getTasks().firstOrNull { it.id == id }
-                    if (task != null) store.startTaskTiming(id, TimingMode.TIMER, task.durationMinutes)
-                }
-                TaskTimerScheduler.schedule(this)
-                sendBroadcast(Intent(TaskStore.ACTION_DATA_UPDATED).setPackage(packageName))
+                // Keep the alarm and blocking overlay active until the user chooses an extension.
+                btnDone.visibility = View.GONE
+                btnSnooze.visibility = View.GONE
+                timeOptions.visibility = View.VISIBLE
+                tvPrompt.text = if (settings.malayalamUi) "എത്ര സമയം കൂടി വേണം?" else "HOW MUCH MORE TIME DO YOU NEED?"
+                tvMeta.text = if (settings.malayalamUi) "ഒരു സമയം തിരഞ്ഞെടുക്കുക" else "Select an extension to continue"
             } else {
                 ReminderScheduler.scheduleNext(this, overrideMinutes = 15)
+                closeAndStop()
             }
+        }
+
+        fun addFocusTime(minutes: Int) {
+            if (!timerExpired) return
+            val id = requestedTimerTaskId ?: return
+            val task = store.getTasks().firstOrNull { it.id == id } ?: return
+            store.startTaskTiming(id, TimingMode.TIMER, minutes)
+            TaskTimerScheduler.schedule(this)
+            sendBroadcast(Intent(TaskStore.ACTION_DATA_UPDATED).setPackage(packageName))
             closeAndStop()
         }
+
+        view.findViewById<Button>(R.id.btnAddTime5).setOnClickListener { addFocusTime(5) }
+        view.findViewById<Button>(R.id.btnAddTime10).setOnClickListener { addFocusTime(10) }
+        view.findViewById<Button>(R.id.btnAddTime15).setOnClickListener { addFocusTime(15) }
+        view.findViewById<Button>(R.id.btnAddTime25).setOnClickListener { addFocusTime(25) }
 
         btnNext.setOnClickListener {
             if (isTaskMode && tasks.size > 1) {
@@ -226,15 +245,24 @@ class OverlayService : Service() {
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
             layoutType,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            WindowManager.LayoutParams.FLAG_DIM_BEHIND,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.CENTER
+            dimAmount = 0.72f
         }
 
         try {
+            if (timerExpired) {
+                view.isFocusableInTouchMode = true
+                view.requestFocus()
+                view.setOnKeyListener { _, keyCode, _ ->
+                    // Timer-expiry prompt is intentionally non-dismissible until a choice is made.
+                    keyCode == android.view.KeyEvent.KEYCODE_BACK
+                }
+            }
             wm.addView(view, params)
             if (timerExpired) startAlarmSound()
         } catch (_: Exception) {
