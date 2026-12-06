@@ -133,6 +133,22 @@ class TaskStore(context: Context) {
         val index = tasks.indexOfFirst { it.id == id }
         if (index < 0) return null
         val now = System.currentTimeMillis()
+        // FocusPulse runs one focus clock at a time. Pause any other task before starting this one.
+        tasks.indices.forEach { otherIndex ->
+            if (otherIndex != index) {
+                val other = tasks[otherIndex]
+                val otherStarted = other.startedAtMillis
+                if (otherStarted != null) {
+                    tasks[otherIndex] = if ((other.timingMode ?: TimingMode.STOPWATCH) == TimingMode.TIMER) {
+                        other.copy(startedAtMillis = null, timerEndAtMillis = null,
+                            remainingMillis = ((other.timerEndAtMillis ?: now) - now).coerceAtLeast(0L))
+                    } else {
+                        other.copy(startedAtMillis = null,
+                            elapsedMillis = other.elapsedMillis + (now - otherStarted).coerceAtLeast(0L))
+                    }
+                }
+            }
+        }
         val duration = durationMinutes.coerceIn(1, 360)
         val item = tasks[index].copy(
             timingMode = mode,
@@ -174,6 +190,21 @@ class TaskStore(context: Context) {
         val item = tasks[index]
         if (item.startedAtMillis != null) return item
         val now = System.currentTimeMillis()
+        tasks.indices.forEach { otherIndex ->
+            if (otherIndex != index) {
+                val other = tasks[otherIndex]
+                val otherStarted = other.startedAtMillis
+                if (otherStarted != null) {
+                    tasks[otherIndex] = if ((other.timingMode ?: TimingMode.STOPWATCH) == TimingMode.TIMER) {
+                        other.copy(startedAtMillis = null, timerEndAtMillis = null,
+                            remainingMillis = ((other.timerEndAtMillis ?: now) - now).coerceAtLeast(0L))
+                    } else {
+                        other.copy(startedAtMillis = null,
+                            elapsedMillis = other.elapsedMillis + (now - otherStarted).coerceAtLeast(0L))
+                    }
+                }
+            }
+        }
         val mode = item.timingMode ?: TimingMode.STOPWATCH
         val remaining = item.remainingMillis ?: item.durationMinutes.coerceIn(1, 360) * 60_000L
         val resumed = item.copy(
