@@ -390,8 +390,40 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderQuickControls() {
-        findViewById<LinearLayout>(R.id.priorityRow).visibility =
-            if (captureHabitMode) View.GONE else View.VISIBLE
+        val priorityRow = findViewById<LinearLayout>(R.id.priorityRow)
+        priorityRow.visibility = if (captureHabitMode) View.GONE else View.VISIBLE
+
+        fun stylePriorityButton(id: Int, priority: Priority, selectedColor: Int) {
+            val button = findViewById<Button>(id)
+            val selected = selectedPriority == priority
+            val background = if (selected) selectedColor else R.color.slate_100
+            val foreground = if (selected) R.color.white else R.color.slate_700
+            // Material buttons use backgroundTint; setBackgroundColor alone is overridden by it.
+            button.backgroundTintList = ContextCompat.getColorStateList(this, background)
+            button.setTextColor(ContextCompat.getColor(this, foreground))
+            button.isSelected = selected
+            button.alpha = if (selected) 1f else 0.92f
+        }
+
+        stylePriorityButton(R.id.btnPrioUrgent, Priority.URGENT, R.color.rose_600)
+        stylePriorityButton(R.id.btnPrioHigh, Priority.HIGH, R.color.amber_600)
+        stylePriorityButton(R.id.btnPrioNormal, Priority.NORMAL, R.color.sky_600)
+
+        val taskButton = findViewById<Button>(R.id.btnTypeTask)
+        val habitButton = findViewById<Button>(R.id.btnTypeHabit)
+        val taskSelected = !captureHabitMode
+        taskButton.backgroundTintList = ContextCompat.getColorStateList(
+            this, if (taskSelected) R.color.indigo_50 else R.color.white
+        )
+        taskButton.setTextColor(ContextCompat.getColor(
+            this, if (taskSelected) R.color.indigo_700 else R.color.slate_700
+        ))
+        habitButton.backgroundTintList = ContextCompat.getColorStateList(
+            this, if (captureHabitMode) R.color.indigo_50 else R.color.white
+        )
+        habitButton.setTextColor(ContextCompat.getColor(
+            this, if (captureHabitMode) R.color.indigo_700 else R.color.slate_700
+        ))
     }
 
     private fun renderAll() {
