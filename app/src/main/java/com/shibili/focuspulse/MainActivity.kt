@@ -1,6 +1,8 @@
 package com.shibili.focuspulse
 
 import android.Manifest
+import androidx.appcompat.app.AlertDialog
+import androidx.recyclerview.widget.ItemTouchHelper
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -94,8 +96,9 @@ class MainActivity : AppCompatActivity() {
                 renderAll()
             },
             onDone = {
-                store.completeTaskById(it.id)
+                val completed = store.completeTaskById(it.id)
                 renderAll()
+                completed?.let { task -> showCompletionDialog(task.title) }
             },
             onDelete = {
                 store.deleteTaskById(it.id)
@@ -103,6 +106,27 @@ class MainActivity : AppCompatActivity() {
             }
         )
         rvQueue.adapter = taskAdapter
+        val dragCallback = object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0
+        ) {
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean {
+                taskAdapter.moveItem(viewHolder.bindingAdapterPosition, target.bindingAdapterPosition)
+                return true
+            }
+
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) = Unit
+
+            override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
+                super.clearView(recyclerView, viewHolder)
+                store.saveQueueOrder(taskAdapter.currentItems())
+                renderAll()
+            }
+        }
+        ItemTouchHelper(dragCallback).attachToRecyclerView(rvQueue)
 
         val rvHabits = findViewById<RecyclerView>(R.id.rvHabits)
         rvHabits.layoutManager = LinearLayoutManager(this)
@@ -180,9 +204,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSpotlightDone).setOnClickListener {
             val tasks = store.getTasks()
             if (tasks.isNotEmpty()) {
-                store.completeTopTask()
+                val completed = store.completeTopTask()
                 ReminderScheduler.scheduleNext(this)
                 renderAll()
+                completed?.let { task -> showCompletionDialog(task.title) }
             } else {
                 val undone = store.getHabits().firstOrNull { !it.doneToday }
                 if (undone != null) {
@@ -291,6 +316,19 @@ class MainActivity : AppCompatActivity() {
             tabSettings.visibility = if (item.itemId == R.id.nav_settings) View.VISIBLE else View.GONE
             true
         }
+    }
+
+    private fun showCompletionDialog(taskTitle: String) {
+        val quote = listOf(
+            "Small steps every day lead to big changes.",
+            "Consistency is more powerful than perfection.",
+            "You did what you said you would do. Keep going."
+        ).random()
+        AlertDialog.Builder(this)
+            .setTitle("🎉 Congratulations!")
+            .setMessage("\"$taskTitle\" completed.\n\n“$quote”")
+            .setPositiveButton("Continue") { dialog, _ -> dialog.dismiss() }
+            .show()
     }
 
     private fun openOverlayPermissionSettings() {
