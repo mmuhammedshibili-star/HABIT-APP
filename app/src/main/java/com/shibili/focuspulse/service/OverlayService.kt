@@ -120,14 +120,30 @@ class OverlayService : Service() {
         }
 
         btnDone.setOnClickListener {
-            if (isTaskMode) {
-                store.completeTopTask()
+            val completedTitle = if (isTaskMode) {
+                store.completeTopTask()?.title ?: tvTitle.text.toString()
             } else {
-                store.toggleHabit(undoneHabits.first().id)
+                val habit = undoneHabits.first()
+                store.toggleHabit(habit.id)
+                habit.title
             }
             sendBroadcast(Intent(TaskStore.ACTION_DATA_UPDATED).setPackage(packageName))
             ReminderScheduler.scheduleNext(this)
-            closeAndStop()
+
+            val quote = listOf(
+                "Small steps every day lead to big changes.",
+                "Consistency is more powerful than perfection.",
+                "You did what you said you would do. Keep going."
+            ).random()
+            tvPrompt.text = if (settings.malayalamUi) "അഭിനന്ദനങ്ങൾ!" else "CONGRATULATIONS!"
+            tvPriority.text = if (settings.malayalamUi) "പൂർത്തിയായി" else "COMPLETED"
+            tvTitle.text = completedTitle
+            tvMeta.text = quote
+            btnDone.text = if (settings.malayalamUi) "തുടരുക" else "Continue"
+            btnSnooze.visibility = View.GONE
+            btnNext.visibility = View.GONE
+            btnDismiss.visibility = View.GONE
+            btnDone.setOnClickListener { closeAndStop() }
         }
 
         btnSnooze.setOnClickListener {
