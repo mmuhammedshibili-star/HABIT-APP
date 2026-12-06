@@ -38,6 +38,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var store: TaskStore
     private lateinit var taskAdapter: TaskAdapter
+    private lateinit var taskTouchHelper: ItemTouchHelper
     private lateinit var habitAdapter: HabitAdapter
     private lateinit var doneAdapter: DoneAdapter
 
@@ -103,19 +104,24 @@ class MainActivity : AppCompatActivity() {
             onDelete = {
                 store.deleteTaskById(it.id)
                 renderAll()
-            }
+            },
+            onStartDrag = { holder -> taskTouchHelper.startDrag(holder) }
         )
         rvQueue.adapter = taskAdapter
         val dragCallback = object : ItemTouchHelper.SimpleCallback(
             ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0
         ) {
+            override fun isLongPressDragEnabled(): Boolean = false
             override fun isLongPressDragEnabled(): Boolean = true
             override fun onMove(
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder,
                 target: RecyclerView.ViewHolder
             ): Boolean {
-                taskAdapter.moveItem(viewHolder.bindingAdapterPosition, target.bindingAdapterPosition)
+                val from = viewHolder.bindingAdapterPosition
+                val to = target.bindingAdapterPosition
+                if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false
+                taskAdapter.moveItem(from, to)
                 return true
             }
 
@@ -127,7 +133,8 @@ class MainActivity : AppCompatActivity() {
                 renderAll()
             }
         }
-        ItemTouchHelper(dragCallback).attachToRecyclerView(rvQueue)
+        taskTouchHelper = ItemTouchHelper(dragCallback)
+        taskTouchHelper.attachToRecyclerView(rvQueue)
 
         val rvHabits = findViewById<RecyclerView>(R.id.rvHabits)
         rvHabits.layoutManager = LinearLayoutManager(this)
@@ -379,7 +386,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.lblQuickCapture).text = if (ml) "വേഗം ടാസ്ക് ചേർക്കുക" else "QUICK CAPTURE"
         findViewById<EditText>(R.id.etQuickTask).hint = if (ml) "മനസ്സിൽ വന്ന ടാസ്ക് എഴുതൂ..." else "What just popped into your mind?"
         findViewById<TextView>(R.id.lblNowFocusing).text = if (ml) "ഇപ്പോൾ ചെയ്യേണ്ട ടാസ്ക്" else "NOW FOCUSING ON"
-        findViewById<TextView>(R.id.lblQueueTitle).text = if (ml) "അടുത്ത ടാസ്കുകൾ" else "UP NEXT (PRIORITY ORDER)"
+        findViewById<TextView>(R.id.lblQueueTitle).text = if (ml) "പ്രയോറിറ്റി ക്രമം — പിടിച്ച് വലിക്കുക" else "DRAG TO SET PRIORITY (TOP = NEXT FOCUS)"
         findViewById<Button>(R.id.btnSpotlightDone).text = if (ml) "ചെയ്തു തീർത്തു" else "Mark Done"
         findViewById<Button>(R.id.btnSpotlightSkip).text = if (ml) "മാറ്റിവയ്ക്കുക" else "Skip"
 
