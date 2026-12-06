@@ -109,6 +109,7 @@ class MainActivity : AppCompatActivity() {
         val dragCallback = object : ItemTouchHelper.SimpleCallback(
             ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0
         ) {
+            override fun isLongPressDragEnabled(): Boolean = true
             override fun onMove(
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder,
@@ -397,7 +398,7 @@ class MainActivity : AppCompatActivity() {
             val top = tasks.first()
             tvTitle.text = top.title
             tvPrio.visibility = View.VISIBLE
-            tvPrio.text = top.priority.name
+            tvPrio.text = "#1 • ${top.priority.name}"
             val color = when (top.priority) {
                 Priority.URGENT -> R.color.rose_600
                 Priority.HIGH -> R.color.amber_600
@@ -417,10 +418,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val rest = if (tasks.size > 1) tasks.subList(1, tasks.size) else emptyList()
-        findViewById<TextView>(R.id.tvQueueCount).text = rest.size.toString()
-        findViewById<TextView>(R.id.tvQueueEmpty).visibility = if (rest.isEmpty()) View.VISIBLE else View.GONE
-        taskAdapter.submitList(rest)
+        // One ordered list controls both the visible cards and the spotlight.
+        // The first card is draggable too; moving it changes the next focus task.
+        findViewById<TextView>(R.id.tvQueueCount).text = tasks.size.toString()
+        findViewById<TextView>(R.id.tvQueueEmpty).visibility = if (tasks.isEmpty()) View.VISIBLE else View.GONE
+        taskAdapter.submitList(tasks)
 
         // Habits
         val doneHabits = habits.count { it.doneToday }
