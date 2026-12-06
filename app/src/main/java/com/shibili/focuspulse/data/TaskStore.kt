@@ -18,6 +18,19 @@ class TaskStore(context: Context) {
     private val prefs = context.getSharedPreferences("focuspulse_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
 
+    init {
+        if (!prefs.getBoolean(KEY_MANUAL_TIMING_MIGRATED, false)) {
+            val existing = getTasks()
+            if (existing.any { it.startedAtMillis != null || it.timingMode != null }) {
+                saveTasks(existing.map { it.copy(
+                    timingMode = null, remainingMillis = null, elapsedMillis = 0L,
+                    startedAtMillis = null, timerEndAtMillis = null
+                ) })
+            }
+            prefs.edit().remove(KEY_ACTIVE_TASK_ID).putBoolean(KEY_MANUAL_TIMING_MIGRATED, true).apply()
+        }
+    }
+
     companion object {
         const val ACTION_DATA_UPDATED = "com.shibili.focuspulse.DATA_UPDATED"
         private const val KEY_TASKS = "tasks"
@@ -27,6 +40,7 @@ class TaskStore(context: Context) {
         private const val KEY_LAST_DAY = "last_habit_day"
         private const val KEY_TASK_HISTORY = "task_name_history"
         private const val KEY_ACTIVE_TASK_ID = "active_timed_task_id"
+        private const val KEY_MANUAL_TIMING_MIGRATED = "manual_timing_migrated"
     }
 
     fun nowTime(): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
