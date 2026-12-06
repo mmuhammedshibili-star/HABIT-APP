@@ -14,6 +14,7 @@ import com.shibili.focuspulse.model.DoneItem
 import com.shibili.focuspulse.model.HabitItem
 import com.shibili.focuspulse.model.Priority
 import com.shibili.focuspulse.model.TaskItem
+import com.shibili.focuspulse.model.TimingMode
 
 class TaskAdapter(
     private val onPromote: (TaskItem) -> Unit,
@@ -56,11 +57,32 @@ class TaskAdapter(
 
     override fun getItemCount(): Int = items.size
 
+    private fun formatClock(millis: Long): String {
+        val totalSeconds = (millis / 1000L).coerceAtLeast(0L)
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0) String.format("%d:%02d:%02d", hours, minutes, seconds)
+        else String.format("%02d:%02d", minutes, seconds)
+    }
+
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = items[position]
         val ctx = holder.itemView.context
         holder.tvTitle.text = item.title
-        holder.tvTime.text = item.createdAt
+        val now = System.currentTimeMillis()
+        val mode = item.timingMode ?: TimingMode.STOPWATCH
+        val duration = item.durationMinutes.takeIf { it in 1..360 } ?: 25
+        val timingText = if (item.startedAtMillis == null) {
+            if (mode == TimingMode.TIMER) "⏱ Timer • $duration min" else "◴ Stopwatch • ready"
+        } else if (mode == TimingMode.TIMER) {
+            val remaining = ((item.timerEndAtMillis ?: now) - now).coerceAtLeast(0L)
+            "⏱ ${formatClock(remaining)} left"
+        } else {
+            val elapsed = item.elapsedMillis + (now - item.startedAtMillis).coerceAtLeast(0L)
+            "◴ ${formatClock(elapsed)}"
+        }
+        holder.tvTime.text = timingText
         holder.tvPriority.text = "P${position + 1} • ${item.priority.name}"
 
         val (bgRes, txtRes) = when (item.priority) {
