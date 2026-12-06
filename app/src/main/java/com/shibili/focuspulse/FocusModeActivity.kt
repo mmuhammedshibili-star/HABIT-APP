@@ -8,11 +8,9 @@ import android.view.View
 import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import com.shibili.focuspulse.data.TaskStore
 import com.shibili.focuspulse.model.TimingMode
 import com.shibili.focuspulse.scheduler.TaskTimerScheduler
-import com.shibili.focuspulse.service.OverlayService
 import com.shibili.focuspulse.ui.LiquidFillView
 import java.util.Locale
 
@@ -96,20 +94,13 @@ class FocusModeActivity : AppCompatActivity() {
             val total = task.durationMinutes.coerceAtLeast(1) * 60_000L
             timerText.text = formatTime(remaining)
             fill.setProgress(1f - (remaining.toFloat() / total.toFloat()).coerceIn(0f, 1f))
-            if (remaining <= 0L && running && !expiredShown) {
-                expiredShown = true
-                ContextCompat.startForegroundService(this, Intent(this, OverlayService::class.java).apply {
-                    action = OverlayService.ACTION_TIMER_EXPIRED
-                    putExtra(OverlayService.EXTRA_TIMER_TASK_ID, taskId)
-                })
-                stateText.text = "TIME IS UP"
-            }
+            if (remaining <= 0L && running) expiredShown = true
         } else {
             val elapsed = task.elapsedMillis + if (running) (now - (task.startedAtMillis ?: now)).coerceAtLeast(0L) else 0L
             timerText.text = formatTime(elapsed)
             fill.setProgress((elapsed % 3_600_000L).toFloat() / 3_600_000f)
         }
-        stateText.text = if (running) "FOCUS IN PROGRESS" else "PAUSED"
+        stateText.text = if (mode == TimingMode.TIMER && running && (task.timerEndAtMillis ?: now) <= now) "TIME IS UP" else if (running) "FOCUS IN PROGRESS" else "PAUSED"
         pauseButton.text = if (running) "PAUSE" else "RESUME"
     }
 
