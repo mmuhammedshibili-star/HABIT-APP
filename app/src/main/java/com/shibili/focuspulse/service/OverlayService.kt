@@ -41,6 +41,7 @@ class OverlayService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "focuspulse_reminder_channel"
+        private const val TIMER_CHANNEL_ID = "focuspulse_timer_alarm_channel"
         private const val NOTIF_ID = 2001
         private const val FALLBACK_NOTIF_ID = 2002
         const val ACTION_TIMER_EXPIRED = "com.shibili.focuspulse.TIMER_EXPIRED"
@@ -50,7 +51,8 @@ class OverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        ensureNotificationChannel()
+        val timerExpired = intent?.action == ACTION_TIMER_EXPIRED
+        ensureNotificationChannel(timerExpired)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIF_ID, buildForegroundNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -63,11 +65,10 @@ class OverlayService : Service() {
             vibrateBriefly()
         }
 
-        val timerExpired = intent?.action == ACTION_TIMER_EXPIRED
         if (Settings.canDrawOverlays(this)) {
             showOverlayPopup(timerExpired, if (timerExpired) intent?.getStringExtra(EXTRA_TIMER_TASK_ID) else null)
         } else {
-            showFallbackNotification(store)
+            showFallbackNotification(store, timerExpired, intent?.getStringExtra(EXTRA_TIMER_TASK_ID))
             stopSelf()
         }
         return START_NOT_STICKY
@@ -236,7 +237,7 @@ class OverlayService : Service() {
             wm.addView(view, params)
             if (timerExpired) startAlarmSound()
         } catch (_: Exception) {
-            showFallbackNotification(store)
+            showFallbackNotification(store, timerExpired, requestedTimerTaskId)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -314,17 +315,36 @@ class OverlayService : Service() {
         }
     }
 
-    private fun ensureNotificationChannel() {
+    private fun ensureNotificationChannel(timerAlarm: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
+            val nm = getSystemService(NotificationManager::class.java)
+            val reminderChannel = NotificationChannel(
                 CHANNEL_ID,
                 "FocusPulse Hourly Reminders",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Displays your #1 priority task reminder"
             }
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(channel)
+            nm.createNotificationChannel(reminderChannel)
+
+            if (timerAlarm) {
+                val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                val alarmAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                val timerChannel = NotificationChannel(
+                    TIMER_CHANNEL_ID,
+                    "FocusPulse Timer Alarm",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Alerts when a focus countdown reaches zero"
+                    enableVibration(true)
+                    if (alarmUri != null) setSound(alarmUri, alarmAttributes)
+                }
+                nm.createNotificationChannel(timerChannel)
+            }
         }
     }
 
@@ -341,19 +361,29 @@ class OverlayService : Service() {
             .build()
     }
 
-    private fun showFallbackNotification(store: TaskStore) {
-        val topTitle = store.getTasks().firstOrNull()?.title
+    private fun showFallbackNotification(
+        store: TaskStore,
+        timerExpired: Boolean = false,
+        requestedTaskId: String? = null
+    ) {
+        val taskTitle = if (timerExpired) {
+            store.getTasks().firstOrNull { it.id == requestedTaskId }?.title
+        } else null
+        val topTitle = taskTitle
+            ?: store.getTasks().firstOrNull()?.title
             ?: store.getHabits().firstOrNull { !it.doneToday }?.title
             ?: return
         val openIntent = PendingIntent.getActivity(
             this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
-        val notif = NotificationCompat.Builder(this, CHANNEL_ID)
+        val channel = if (timerExpired) TIMER_CHANNEL_ID else CHANNEL_ID
+        val notif = NotificationCompat.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_launcher_fg)
-            .setContentTitle("FocusPulse: #1 Priority")
-            .setContentText(topTitle)
+            .setContentTitle(if (timerExpired) "FocusPulse: Time is up" else "FocusPulse: #1 Priority")
+            .setContentText(if (timerExpired) "$topTitle — choose Continue or Completed" else topTitle)
             .setContentIntent(openIntent)
             .setAutoCancel(true)
+            .setCategory(if (timerExpired) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
         val nm = getSystemService(NotificationManager::class.java)
