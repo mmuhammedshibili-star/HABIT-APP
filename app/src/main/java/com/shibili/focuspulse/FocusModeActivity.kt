@@ -96,6 +96,7 @@ class FocusModeActivity : AppCompatActivity() {
             val total = task.durationMinutes.coerceAtLeast(1) * 60_000L
             timerText.text = formatTime(remaining)
             fill.setProgress(1f - (remaining.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+            if (remaining > 0L) expiredShown = false
             if (remaining <= 0L && running && !expiredShown) {
                 expiredShown = true
                 ContextCompat.startForegroundService(this, Intent(this, OverlayService::class.java).apply {
