@@ -242,25 +242,6 @@ class TaskStore(context: Context) {
         return startTaskTiming(top.id, TimingMode.TIMER, top.durationMinutes)
     }
 
-    fun continueTopTimer(): TaskItem? {
-        val tasks = getTasks()
-        if (tasks.isEmpty()) return null
-        val top = tasks.first()
-        if ((top.timingMode ?: TimingMode.STOPWATCH) != TimingMode.TIMER) return null
-        val duration = durationFor(top) * 60_000L
-        val now = System.currentTimeMillis()
-        val updated = top.copy(
-            remainingMillis = duration,
-            elapsedMillis = 0L,
-            startedAtMillis = now,
-            timerEndAtMillis = now + duration
-        )
-        tasks[0] = updated
-        saveTasks(tasks)
-        prefs.edit().putString(KEY_ACTIVE_TASK_ID, updated.id).apply()
-        return updated
-    }
-
     fun completeTopTask(): TaskItem? {
         val tasks = getTasks()
         if (tasks.isEmpty()) return null
