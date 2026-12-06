@@ -38,13 +38,11 @@ class TaskStore(context: Context) {
         } catch (_: Exception) {
             mutableListOf()
         }
-        list.sortByDescending { it.priority.weight }
         return list
     }
 
     fun saveTasks(tasks: List<TaskItem>) {
-        val sorted = tasks.sortedByDescending { it.priority.weight }
-        prefs.edit().putString(KEY_TASKS, gson.toJson(sorted)).apply()
+        prefs.edit().putString(KEY_TASKS, gson.toJson(tasks)).apply()
     }
 
     fun addTask(title: String, priority: Priority) {
@@ -64,7 +62,7 @@ class TaskStore(context: Context) {
         return top
     }
 
-    fun completeTaskById(id: String) {
+    fun completeTaskById(id: String): TaskItem? {
         val tasks = getTasks()
         val idx = tasks.indexOfFirst { it.id == id }
         if (idx >= 0) {
@@ -73,7 +71,26 @@ class TaskStore(context: Context) {
             val done = getDone()
             done.add(0, DoneItem(item.id, item.title, item.priority, nowTime()))
             saveDone(done)
+            return item
         }
+        return null
+    }
+
+    fun saveQueueOrder(orderedQueue: List<TaskItem>) {
+        val all = getTasks()
+        val spotlight = all.firstOrNull()
+        val reordered = if (spotlight != null) listOf(spotlight) + orderedQueue else orderedQueue
+        saveTasks(reordered)
+    }
+
+    fun reorderTasks(fromId: String, toId: String) {
+        val tasks = getTasks()
+        val from = tasks.indexOfFirst { it.id == fromId }
+        val to = tasks.indexOfFirst { it.id == toId }
+        if (from < 0 || to < 0 || from == to) return
+        val moved = tasks.removeAt(from)
+        tasks.add(to, moved)
+        saveTasks(tasks)
     }
 
     fun deleteTaskById(id: String) {
