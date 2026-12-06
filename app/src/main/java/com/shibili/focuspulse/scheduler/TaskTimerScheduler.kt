@@ -14,11 +14,10 @@ object TaskTimerScheduler {
 
     fun schedule(context: Context) {
         val store = TaskStore(context)
-        store.syncActiveTiming()
-        val top = store.getTasks().firstOrNull()
-        val endAt = if (top != null && (top.timingMode ?: TimingMode.STOPWATCH) == TimingMode.TIMER) {
-            top.timerEndAtMillis
-        } else null
+        val activeTimer = store.getTasks().firstOrNull {
+            it.startedAtMillis != null && (it.timingMode ?: TimingMode.STOPWATCH) == TimingMode.TIMER
+        }
+        val endAt = activeTimer?.timerEndAtMillis
 
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pending = pendingIntent(context)
