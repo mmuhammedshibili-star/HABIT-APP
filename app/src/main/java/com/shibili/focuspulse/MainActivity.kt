@@ -197,7 +197,7 @@ class MainActivity : AppCompatActivity() {
             override fun afterTextChanged(s: android.text.Editable?) = Unit
         })
 
-        val durationChoices = listOf(5, 10, 15, 20, 25, 30, 45, 60, 90, 120, 180)
+        val durationChoices = listOf(1, 5, 10, 15, 20, 25, 30, 45, 60, 90, 120, 180)
         val durationSpinner = findViewById<Spinner>(R.id.spTaskDuration)
         durationSpinner.adapter = ArrayAdapter(
             this,
