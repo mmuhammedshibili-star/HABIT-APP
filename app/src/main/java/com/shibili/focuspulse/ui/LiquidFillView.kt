@@ -36,9 +36,9 @@ class LiquidFillView @JvmOverloads constructor(
         fillPaint.shader = LinearGradient(
             0f, top, 0f, h,
             intArrayOf(
-                0xFF6366F1.toInt(),
-                0xFF3B82F6.toInt(),
-                0xFF06B6D4.toInt()
+                0xFF4338CA.toInt(),
+                0xFF1D4ED8.toInt(),
+                0xFF0E7490.toInt()
             ),
             floatArrayOf(0f, 0.58f, 1f),
             Shader.TileMode.CLAMP
