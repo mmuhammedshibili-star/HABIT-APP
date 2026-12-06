@@ -9,6 +9,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -22,6 +25,8 @@ import android.widget.AutoCompleteTextView
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Spinner
+import android.widget.AdapterView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -48,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var taskTouchHelper: ItemTouchHelper
     private lateinit var habitAdapter: HabitAdapter
     private lateinit var doneAdapter: DoneAdapter
+    private var previewPlayer: MediaPlayer? = null
 
     private var selectedPriority: Priority = Priority.URGENT
     private var captureHabitMode: Boolean = false
@@ -339,6 +345,24 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnInt120).setOnClickListener { setInterval(120) }
         findViewById<Button>(R.id.btnInt1).setOnClickListener { setInterval(1) }
 
+        val timerSoundSpinner = findViewById<Spinner>(R.id.spTimerSound)
+        val timerSoundChoices = listOf("Uploaded notification sound", "Phone default notification")
+        timerSoundSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, timerSoundChoices
+        )
+        timerSoundSpinner.setSelection(if (store.getSettings().timerSound == "device") 1 else 0)
+        timerSoundSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val choice = if (position == 1) "device" else "uploaded"
+                val current = store.getSettings()
+                if (current.timerSound != choice) store.saveSettings(current.copy(timerSound = choice))
+            }
+        }
+        findViewById<Button>(R.id.btnPreviewTimerSound).setOnClickListener {
+            previewTimerSound()
+        }
+
         findViewById<SwitchMaterial>(R.id.swHabitFallback).setOnCheckedChangeListener { _, checked ->
             val cur = store.getSettings()
             if (cur.habitFallback != checked) {
@@ -556,6 +580,46 @@ class MainActivity : AppCompatActivity() {
         TaskTimerScheduler.schedule(this)
         val intent = Intent(this, FocusModeActivity::class.java).putExtra(FocusModeActivity.EXTRA_TASK_ID, started.id)
         startActivity(intent)
+    }
+
+
+    private fun previewTimerSound() {
+        try {
+            previewPlayer?.release()
+            val player = MediaPlayer()
+            previewPlayer = player
+            val soundUri = if (store.getSettings().timerSound == "device") {
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            } else {
+                Uri.parse("android.resource://$packageName/${R.raw.timer_notification}")
+            } ?: return
+
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            player.setDataSource(this, soundUri)
+            player.isLooping = false
+            player.setOnCompletionListener {
+                it.release()
+                if (previewPlayer === it) previewPlayer = null
+            }
+            player.prepare()
+            player.start()
+        } catch (_: Exception) {
+            previewPlayer?.release()
+            previewPlayer = null
+            Toast.makeText(this, "Could not preview this sound", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onStop() {
+        previewPlayer?.release()
+        previewPlayer = null
+        super.onStop()
     }
 
 
