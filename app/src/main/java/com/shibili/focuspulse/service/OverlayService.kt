@@ -64,7 +64,7 @@ class OverlayService : Service() {
 
         val timerExpired = intent?.action == ACTION_TIMER_EXPIRED
         if (Settings.canDrawOverlays(this)) {
-            showOverlayPopup(timerExpired)
+            showOverlayPopup(timerExpired, if (timerExpired) intent?.getStringExtra(EXTRA_TIMER_TASK_ID) else null)
         } else {
             showFallbackNotification(store)
             stopSelf()
@@ -72,14 +72,14 @@ class OverlayService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun showOverlayPopup(timerExpired: Boolean = false) {
+    private fun showOverlayPopup(timerExpired: Boolean = false, requestedTimerTaskId: String? = null) {
         removeOverlay()
 
         val store = TaskStore(this)
         store.syncActiveTiming()
         val tasks = store.getTasks()
         if (timerExpired) {
-            val requestedId = intent?.getStringExtra(EXTRA_TIMER_TASK_ID)
+            val requestedId = requestedTimerTaskId
             val top = tasks.firstOrNull()
             if (top == null || (requestedId != null && requestedId != top.id) ||
                 (top.timerEndAtMillis ?: Long.MAX_VALUE) > System.currentTimeMillis()) {
