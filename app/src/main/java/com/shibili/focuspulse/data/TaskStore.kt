@@ -65,7 +65,7 @@ class TaskStore(context: Context) {
     fun addTask(
         title: String,
         priority: Priority,
-        timingMode: TimingMode = TimingMode.STOPWATCH,
+        timingMode: TimingMode? = null,
         durationMinutes: Int = 25
     ) {
         val cleanTitle = title.trim()
