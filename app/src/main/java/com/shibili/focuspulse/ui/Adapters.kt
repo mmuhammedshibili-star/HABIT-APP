@@ -59,7 +59,7 @@ class TaskAdapter(
         val ctx = holder.itemView.context
         holder.tvTitle.text = item.title
         holder.tvTime.text = item.createdAt
-        holder.tvPriority.text = item.priority.name
+        holder.tvPriority.text = "P${position + 1} • ${item.priority.name}"
 
         val (bgRes, txtRes) = when (item.priority) {
             Priority.URGENT -> R.color.rose_50 to R.color.rose_600
