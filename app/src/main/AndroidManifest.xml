@@ -38,7 +38,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Shows hourly user-requested task reminder pop-ups over other apps" />
+                android:value="Shows user-requested task reminders and timer-expiry prompts over other apps" />
         </service>
 
         <receiver
