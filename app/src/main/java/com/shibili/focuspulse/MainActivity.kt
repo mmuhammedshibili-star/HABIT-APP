@@ -246,6 +246,10 @@ class MainActivity : AppCompatActivity() {
             val top = store.getTasks().firstOrNull()
             if (top == null) {
                 Toast.makeText(this, "Add a task and move it to the top first", Toast.LENGTH_SHORT).show()
+            } else if (top.timingMode != null) {
+                // Reopen the existing running/paused clock instead of resetting its progress.
+                startActivity(Intent(this, FocusModeActivity::class.java)
+                    .putExtra(FocusModeActivity.EXTRA_TASK_ID, top.id))
             } else {
                 showFocusModePicker(top.id)
             }
