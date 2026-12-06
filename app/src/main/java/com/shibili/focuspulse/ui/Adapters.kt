@@ -18,7 +18,8 @@ import com.shibili.focuspulse.model.TaskItem
 class TaskAdapter(
     private val onPromote: (TaskItem) -> Unit,
     private val onDone: (TaskItem) -> Unit,
-    private val onDelete: (TaskItem) -> Unit
+    private val onDelete: (TaskItem) -> Unit,
+    private val onStartDrag: (RecyclerView.ViewHolder) -> Unit
 ) : RecyclerView.Adapter<TaskAdapter.VH>() {
 
     private val items = mutableListOf<TaskItem>()
@@ -43,6 +44,7 @@ class TaskAdapter(
         val tvTime: TextView = v.findViewById(R.id.tvItemTime)
         val tvTitle: TextView = v.findViewById(R.id.tvItemTitle)
         val btnFocus: Button = v.findViewById(R.id.btnItemFocus)
+        val dragHandle: TextView = v.findViewById(R.id.tvItemDragHandle)
         val btnDone: Button = v.findViewById(R.id.btnItemDone)
         val btnDelete: Button = v.findViewById(R.id.btnItemDelete)
     }
@@ -69,6 +71,15 @@ class TaskAdapter(
         holder.tvPriority.setBackgroundColor(ContextCompat.getColor(ctx, bgRes))
         holder.tvPriority.setTextColor(ContextCompat.getColor(ctx, txtRes))
 
+        holder.btnFocus.visibility = View.GONE
+        holder.dragHandle.setOnLongClickListener {
+            onStartDrag(holder)
+            true
+        }
+        holder.itemView.setOnLongClickListener {
+            onStartDrag(holder)
+            true
+        }
         holder.btnFocus.setOnClickListener { onPromote(item) }
         holder.btnDone.setOnClickListener { onDone(item) }
         holder.btnDelete.setOnClickListener { onDelete(item) }
