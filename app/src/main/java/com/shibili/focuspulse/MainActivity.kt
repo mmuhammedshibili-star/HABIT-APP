@@ -10,11 +10,17 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.ArrayAdapter
+import android.widget.AutoCompleteTextView
+import android.widget.Spinner
+import android.widget.AdapterView
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -28,7 +34,9 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.shibili.focuspulse.data.TaskStore
 import com.shibili.focuspulse.model.Priority
+import com.shibili.focuspulse.model.TimingMode
 import com.shibili.focuspulse.scheduler.ReminderScheduler
+import com.shibili.focuspulse.scheduler.TaskTimerScheduler
 import com.shibili.focuspulse.service.OverlayService
 import com.shibili.focuspulse.ui.DoneAdapter
 import com.shibili.focuspulse.ui.HabitAdapter
@@ -43,7 +51,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var doneAdapter: DoneAdapter
 
     private var selectedPriority: Priority = Priority.URGENT
+    private var selectedTimingMode: TimingMode = TimingMode.STOPWATCH
+    private var selectedDurationMinutes: Int = 25
     private var captureHabitMode: Boolean = false
+
+    private val timingTicker = Handler(Looper.getMainLooper())
+    private val timingTick = object : Runnable {
+        override fun run() {
+            if (::taskAdapter.isInitialized) taskAdapter.notifyDataSetChanged()
+            timingTicker.postDelayed(this, 1000L)
+        }
+    }
 
     private val updateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -67,11 +85,14 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         val filter = IntentFilter(TaskStore.ACTION_DATA_UPDATED)
         ContextCompat.registerReceiver(this, updateReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        timingTicker.removeCallbacks(timingTick)
+        timingTicker.post(timingTick)
         renderAll()
     }
 
     override fun onPause() {
         super.onPause()
+        timingTicker.removeCallbacks(timingTick)
         try {
             unregisterReceiver(updateReceiver)
         } catch (_: Exception) {
@@ -161,7 +182,44 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
-        val etQuick = findViewById<EditText>(R.id.etQuickTask)
+        val etQuick = findViewById<AutoCompleteTextView>(R.id.etQuickTask)
+        val historyAdapter = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, store.getTaskHistory().toMutableList())
+        etQuick.setAdapter(historyAdapter)
+        etQuick.threshold = 1
+        etQuick.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val matches = store.getTaskSuggestions(s?.toString().orEmpty())
+                historyAdapter.clear()
+                historyAdapter.addAll(matches)
+                if (matches.isNotEmpty() && etQuick.hasFocus()) etQuick.showDropDown()
+            }
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
+
+        val durationChoices = listOf(5, 10, 15, 20, 25, 30, 45, 60, 90, 120, 180)
+        val durationSpinner = findViewById<Spinner>(R.id.spTaskDuration)
+        durationSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            durationChoices.map { "$it min" }
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        durationSpinner.setSelection(durationChoices.indexOf(selectedDurationMinutes).coerceAtLeast(0))
+        durationSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                selectedDurationMinutes = durationChoices.getOrElse(position) { 25 }
+            }
+        }
+        findViewById<Button>(R.id.btnModeTimer).setOnClickListener {
+            selectedTimingMode = TimingMode.TIMER
+            renderQuickControls()
+        }
+        findViewById<Button>(R.id.btnModeStopwatch).setOnClickListener {
+            selectedTimingMode = TimingMode.STOPWATCH
+            renderQuickControls()
+        }
+
         val submitQuick = {
             val text = etQuick.text.toString().trim()
             if (text.isNotEmpty()) {
@@ -169,10 +227,12 @@ class MainActivity : AppCompatActivity() {
                     store.addHabit(text)
                     Toast.makeText(this, "Habit added", Toast.LENGTH_SHORT).show()
                 } else {
-                    store.addTask(text, selectedPriority)
+                    store.addTask(text, selectedPriority, selectedTimingMode, selectedDurationMinutes)
                     Toast.makeText(this, "Task captured", Toast.LENGTH_SHORT).show()
                 }
                 etQuick.text.clear()
+                historyAdapter.clear()
+                historyAdapter.addAll(store.getTaskHistory())
                 ReminderScheduler.scheduleNext(this)
                 renderAll()
             }
@@ -365,6 +425,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderAll() {
+        store.syncActiveTiming()
+        TaskTimerScheduler.schedule(this)
         val settings = store.getSettings()
         val ml = settings.malayalamUi
         val hasOverlay = Settings.canDrawOverlays(this)
