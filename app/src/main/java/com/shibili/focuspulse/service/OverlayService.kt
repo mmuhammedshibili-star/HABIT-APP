@@ -15,14 +15,18 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -39,6 +43,21 @@ class OverlayService : Service() {
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
     private var alarmPlayer: MediaPlayer? = null
+    private var floatingTimerView: View? = null
+    private var floatingTimerParams: WindowManager.LayoutParams? = null
+    private var floatingTimerTaskId: String? = null
+    private val floatingHandler = Handler(Looper.getMainLooper())
+    private val floatingTick = object : Runnable {
+        override fun run() {
+            val id = floatingTimerTaskId ?: return
+            if (updateFloatingTimer(id)) {
+                floatingHandler.postDelayed(this, 500L)
+            } else {
+                removeFloatingTimer()
+                stopIfIdle()
+            }
+        }
+    }
 
     companion object {
         private const val CHANNEL_ID = "focuspulse_reminder_channel"
@@ -46,13 +65,23 @@ class OverlayService : Service() {
         private const val NOTIF_ID = 2001
         private const val FALLBACK_NOTIF_ID = 2002
         const val ACTION_TIMER_EXPIRED = "com.shibili.focuspulse.TIMER_EXPIRED"
+        const val ACTION_SHOW_FLOATING_TIMER = "com.shibili.focuspulse.SHOW_FLOATING_TIMER"
+        const val ACTION_HIDE_FLOATING_TIMER = "com.shibili.focuspulse.HIDE_FLOATING_TIMER"
         const val EXTRA_TIMER_TASK_ID = "timer_task_id"
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val timerExpired = intent?.action == ACTION_TIMER_EXPIRED
+        val action = intent?.action
+        if (action == ACTION_HIDE_FLOATING_TIMER) {
+            removeFloatingTimer()
+            stopIfIdle()
+            return START_NOT_STICKY
+        }
+
+        val timerExpired = action == ACTION_TIMER_EXPIRED
+        val showFloating = action == ACTION_SHOW_FLOATING_TIMER
         ensureNotificationChannel(timerExpired)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIF_ID, buildForegroundNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -62,14 +91,25 @@ class OverlayService : Service() {
 
         val store = TaskStore(this)
         val settings = store.getSettings()
-        if (settings.vibrate) {
-            vibrateBriefly()
+
+        if (showFloating) {
+            if (Settings.canDrawOverlays(this) && settings.floatingTimerEnabled != false) {
+                showFloatingTimer(intent?.getStringExtra(EXTRA_TIMER_TASK_ID))
+            } else {
+                removeFloatingTimer()
+                stopIfIdle()
+            }
+            return START_STICKY
         }
+
+        if (timerExpired) removeFloatingTimer()
+        if (settings.vibrate) vibrateBriefly()
 
         if (Settings.canDrawOverlays(this)) {
             showOverlayPopup(timerExpired, if (timerExpired) intent?.getStringExtra(EXTRA_TIMER_TASK_ID) else null)
         } else {
             showFallbackNotification(store, timerExpired, intent?.getStringExtra(EXTRA_TIMER_TASK_ID))
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
         return START_NOT_STICKY
@@ -77,6 +117,7 @@ class OverlayService : Service() {
 
     private fun showOverlayPopup(timerExpired: Boolean = false, requestedTimerTaskId: String? = null) {
         removeOverlay()
+        if (timerExpired) removeFloatingTimer()
 
         val store = TaskStore(this)
         val tasks = store.getTasks()
@@ -157,17 +198,43 @@ class OverlayService : Service() {
             btnDone.text = if (settings.malayalamUi) "ഇന്ന് പൂർത്തിയാക്കി!" else "Check Off Habit"
         }
 
+        fun showCompletionCelebration(completedTitle: String) {
+            stopAlarmSound()
+            val quote = listOf(
+                "Small steps every day lead to big changes.",
+                "Consistency beats intensity. You showed up.",
+                "You kept a promise to yourself. That matters.",
+                "Progress is built one finished task at a time.",
+                "Today, you turned intention into action.",
+                "One win at a time. Keep your momentum."
+            ).random()
+            tvPrompt.text = if (settings.malayalamUi) "അഭിനന്ദനങ്ങൾ!" else "YOU DID IT!"
+            tvPriority.text = if (settings.malayalamUi) "പൂർത്തിയായി" else "COMPLETED"
+            tvPriority.setBackgroundColor(ContextCompat.getColor(this, R.color.emerald_600))
+            tvTitle.text = completedTitle
+            tvMeta.text = "🎉  $quote"
+            btnDone.visibility = View.VISIBLE
+            btnDone.text = if (settings.malayalamUi) "തുടരുക" else "Continue"
+            btnSnooze.visibility = View.GONE
+            btnNext.visibility = View.GONE
+            btnDismiss.visibility = View.GONE
+            timeOptions.visibility = View.GONE
+            btnDone.setOnClickListener { closeAndStop() }
+            startCelebrationSound()
+        }
+
         btnDone.setOnClickListener {
             if (timerExpired) {
-                requestedTimerTaskId?.let { store.completeTaskById(it) }
+                val completedTitle = requestedTimerTaskId?.let { store.completeTaskById(it)?.title }
+                    ?: tvTitle.text.toString()
                 TaskTimerScheduler.schedule(this)
+                ReminderScheduler.scheduleNext(this)
                 sendBroadcast(Intent(TaskStore.ACTION_DATA_UPDATED).setPackage(packageName))
-                closeAndStop()
+                showCompletionCelebration(completedTitle)
                 return@setOnClickListener
             }
             val completedTitle = if (isTaskMode) {
-                (if (timerExpired) requestedTimerTaskId?.let { store.completeTaskById(it) }
-                    else store.completeTopTask())?.title ?: tvTitle.text.toString()
+                store.completeTopTask()?.title ?: tvTitle.text.toString()
             } else {
                 val habit = undoneHabits.first()
                 store.toggleHabit(habit.id)
@@ -176,21 +243,7 @@ class OverlayService : Service() {
             sendBroadcast(Intent(TaskStore.ACTION_DATA_UPDATED).setPackage(packageName))
             ReminderScheduler.scheduleNext(this)
             TaskTimerScheduler.schedule(this)
-
-            val quote = listOf(
-                "Small steps every day lead to big changes.",
-                "Consistency is more powerful than perfection.",
-                "You did what you said you would do. Keep going."
-            ).random()
-            tvPrompt.text = if (settings.malayalamUi) "അഭിനന്ദനങ്ങൾ!" else "CONGRATULATIONS!"
-            tvPriority.text = if (settings.malayalamUi) "പൂർത്തിയായി" else "COMPLETED"
-            tvTitle.text = completedTitle
-            tvMeta.text = quote
-            btnDone.text = if (settings.malayalamUi) "തുടരുക" else "Continue"
-            btnSnooze.visibility = View.GONE
-            btnNext.visibility = View.GONE
-            btnDismiss.visibility = View.GONE
-            btnDone.setOnClickListener { closeAndStop() }
+            showCompletionCelebration(completedTitle)
         }
 
         btnSnooze.setOnClickListener {
@@ -279,8 +332,193 @@ class OverlayService : Service() {
     private fun closeAndStop() {
         stopAlarmSound()
         removeOverlay()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        // An hourly reminder may be dismissed while a focus timer is still active.
+        // Keep the foreground service alive for its floating timer in that case.
+        if (floatingTimerView == null) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    private fun showFloatingTimer(requestedTaskId: String?) {
+        if (!Settings.canDrawOverlays(this)) return
+        val store = TaskStore(this)
+        val task = store.getTasks().firstOrNull { it.id == requestedTaskId }
+            ?: store.getTasks().firstOrNull { it.startedAtMillis != null }
+        if (task == null || task.startedAtMillis == null || store.getSettings().floatingTimerEnabled == false) {
+            removeFloatingTimer()
+            stopIfIdle()
+            return
+        }
+        if (task.timingMode == TimingMode.TIMER &&
+            (task.timerEndAtMillis ?: Long.MAX_VALUE) <= System.currentTimeMillis()) {
+            removeFloatingTimer()
+            stopIfIdle()
+            return
+        }
+        if (floatingTimerView != null && floatingTimerTaskId == task.id) {
+            updateFloatingTimer(task.id)
+            floatingHandler.removeCallbacks(floatingTick)
+            floatingHandler.post(floatingTick)
+            return
+        }
+
+        removeFloatingTimer()
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        windowManager = wm
+        val view = LayoutInflater.from(android.view.ContextThemeWrapper(this, R.style.Theme_FocusPulse))
+            .inflate(R.layout.floating_timer_chip, null)
+        floatingTimerView = view
+        floatingTimerTaskId = task.id
+
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val params = WindowManager.LayoutParams(
+            dp(220),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            layoutType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(12)
+            y = dp(116)
+        }
+        floatingTimerParams = params
+
+        view.findViewById<TextView>(R.id.btnFloatingHide).setOnClickListener {
+            val current = TaskStore(this).getSettings()
+            TaskStore(this).saveSettings(current.copy(floatingTimerEnabled = false))
+            removeFloatingTimer()
+            stopIfIdle()
+        }
+
+        val dragHandle = view.findViewById<View>(R.id.tvFloatingDragHandle)
+        var downX = 0f
+        var downY = 0f
+        var originX = params.x
+        var originY = params.y
+        dragHandle.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    originX = params.x
+                    originY = params.y
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    params.x = (originX - (event.rawX - downX).toInt()).coerceAtLeast(0)
+                    params.y = (originY + (event.rawY - downY).toInt()).coerceAtLeast(0)
+                    try { wm.updateViewLayout(view, params) } catch (_: Exception) {}
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+
+        try {
+            wm.addView(view, params)
+            updateFloatingTimer(task.id)
+            floatingHandler.removeCallbacks(floatingTick)
+            floatingHandler.postDelayed(floatingTick, 500L)
+        } catch (_: Exception) {
+            removeFloatingTimer()
+            stopIfIdle()
+        }
+    }
+
+    private fun updateFloatingTimer(taskId: String): Boolean {
+        val store = TaskStore(this)
+        val task = store.getTasks().firstOrNull { it.id == taskId } ?: return false
+        if (task.startedAtMillis == null || store.getSettings().floatingTimerEnabled == false) return false
+
+        val now = System.currentTimeMillis()
+        val mode = task.timingMode ?: TimingMode.STOPWATCH
+        val duration = task.durationMinutes.coerceIn(1, 360) * 60_000L
+        val elapsed: Long
+        val display: String
+        if (mode == TimingMode.TIMER) {
+            val remaining = ((task.timerEndAtMillis ?: now) - now).coerceAtLeast(0L)
+            if (remaining <= 0L) return false
+            elapsed = (duration - remaining).coerceIn(0L, duration)
+            display = formatFloatingTime(remaining)
+        } else {
+            elapsed = (task.elapsedMillis + (now - task.startedAtMillis).coerceAtLeast(0L)) % duration
+            val totalElapsed = task.elapsedMillis + (now - task.startedAtMillis).coerceAtLeast(0L)
+            display = "+${formatFloatingTime(totalElapsed)}"
+        }
+
+        val view = floatingTimerView ?: return false
+        view.findViewById<TextView>(R.id.tvFloatingTitle).text = task.title
+        view.findViewById<TextView>(R.id.tvFloatingTime).text = display
+        view.findViewById<TextView>(R.id.tvFloatingMode).text =
+            if (mode == TimingMode.TIMER) "TIMER" else "STOPWATCH"
+        view.findViewById<ProgressBar>(R.id.pbFloatingProgress).progress =
+            ((elapsed.toDouble() / duration.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+        return true
+    }
+
+    private fun formatFloatingTime(millis: Long): String {
+        val seconds = (millis / 1000L).coerceAtLeast(0L)
+        val hours = seconds / 3600L
+        val minutes = (seconds % 3600L) / 60L
+        val secs = seconds % 60L
+        return if (hours > 0) String.format("%d:%02d:%02d", hours, minutes, secs)
+        else String.format("%02d:%02d", minutes, secs)
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun removeFloatingTimer() {
+        floatingHandler.removeCallbacks(floatingTick)
+        floatingTimerView?.let { view ->
+            try { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(view) }
+            catch (_: Exception) {}
+        }
+        floatingTimerView = null
+        floatingTimerParams = null
+        floatingTimerTaskId = null
+    }
+
+    private fun stopIfIdle() {
+        if (overlayView == null && floatingTimerView == null) {
+            stopAlarmSound()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    private fun startCelebrationSound() {
+        stopAlarmSound()
+        try {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: return
+            alarmPlayer = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                setDataSource(this@OverlayService, uri)
+                isLooping = false
+                setOnCompletionListener { stopAlarmSound() }
+                prepare()
+                start()
+            }
+        } catch (_: Exception) {
+            stopAlarmSound()
+        }
     }
 
     private fun timerSoundUri(): Uri? {
@@ -339,6 +577,7 @@ class OverlayService : Service() {
     override fun onDestroy() {
         stopAlarmSound()
         removeOverlay()
+        removeFloatingTimer()
         super.onDestroy()
     }
 
