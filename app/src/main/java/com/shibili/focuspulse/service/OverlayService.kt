@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -208,18 +209,39 @@ class OverlayService : Service() {
                 "Today, you turned intention into action.",
                 "One win at a time. Keep your momentum."
             ).random()
-            tvPrompt.text = if (settings.malayalamUi) "അഭിനന്ദനങ്ങൾ!" else "YOU DID IT!"
+            val panel = (view as? android.view.ViewGroup)?.getChildAt(0) as? android.widget.LinearLayout
+            panel?.setBackgroundResource(R.drawable.bg_completion_hero)
+            panel?.setPadding(dp(22), dp(24), dp(22), dp(24))
+            panel?.alpha = 0f
+            panel?.scaleX = 0.96f
+            panel?.scaleY = 0.96f
+            panel?.animate()?.alpha(1f)?.scaleX(1f)?.scaleY(1f)?.setDuration(360L)?.start()
+
+            tvPrompt.text = if (settings.malayalamUi) "🎉 അഭിനന്ദനങ്ങൾ!" else "🎉 YOU DID IT!"
+            tvPrompt.setTextColor(Color.WHITE)
+            tvPrompt.textSize = 13f
+            tvPrompt.gravity = Gravity.CENTER
             tvPriority.text = if (settings.malayalamUi) "പൂർത്തിയായി" else "COMPLETED"
             tvPriority.setBackgroundColor(ContextCompat.getColor(this, R.color.emerald_600))
             tvTitle.text = completedTitle
-            tvMeta.text = "🎉  $quote"
+            tvTitle.setTextColor(Color.WHITE)
+            tvTitle.textSize = 23f
+            tvTitle.gravity = Gravity.CENTER
+            tvMeta.text = "“$quote”"
+            tvMeta.setTextColor(Color.WHITE)
+            tvMeta.textSize = 14f
             btnDone.visibility = View.VISIBLE
             btnDone.text = if (settings.malayalamUi) "തുടരുക" else "Continue"
+            btnDone.backgroundTintList = ContextCompat.getColorStateList(this, R.color.indigo_600)
             btnSnooze.visibility = View.GONE
             btnNext.visibility = View.GONE
             btnDismiss.visibility = View.GONE
             timeOptions.visibility = View.GONE
             btnDone.setOnClickListener { closeAndStop() }
+            startCelebrationSound()
+        }
+
+        btnDone.setOnClickListener { closeAndStop() }
             startCelebrationSound()
         }
 
