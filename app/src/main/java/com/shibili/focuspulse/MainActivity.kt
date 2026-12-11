@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.media.AudioAttributes
 import android.media.MediaPlayer
@@ -54,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var habitAdapter: HabitAdapter
     private lateinit var doneAdapter: DoneAdapter
     private var previewPlayer: MediaPlayer? = null
+    private var completionPlayer: MediaPlayer? = null
 
     private var selectedPriority: Priority = Priority.URGENT
     private var captureHabitMode: Boolean = false
@@ -382,6 +385,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        findViewById<SwitchMaterial>(R.id.swFloatingTimer).setOnCheckedChangeListener { _, checked ->
+            val cur = store.getSettings()
+            if (cur.floatingTimerEnabled != checked) {
+                store.saveSettings(cur.copy(floatingTimerEnabled = checked))
+            }
+            if (!checked) {
+                startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_HIDE_FLOATING_TIMER))
+            }
+        }
+
         val tabFocus = findViewById<LinearLayout>(R.id.tabFocus)
         val tabHabits = findViewById<LinearLayout>(R.id.tabHabits)
         val tabDone = findViewById<LinearLayout>(R.id.tabDone)
@@ -397,16 +410,60 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showCompletionDialog(taskTitle: String) {
-        val quote = listOf(
+        val quotes = listOf(
             "Small steps every day lead to big changes.",
-            "Consistency is more powerful than perfection.",
-            "You did what you said you would do. Keep going."
-        ).random()
-        AlertDialog.Builder(this)
-            .setTitle("🎉 Congratulations!")
-            .setMessage("\"$taskTitle\" completed.\n\n“$quote”")
-            .setPositiveButton("Continue") { dialog, _ -> dialog.dismiss() }
-            .show()
+            "Consistency beats intensity. You showed up.",
+            "You kept a promise to yourself. That matters.",
+            "Progress is built one finished task at a time.",
+            "Today, you turned intention into action.",
+            "One win at a time. Keep your momentum."
+        )
+        val view = layoutInflater.inflate(R.layout.dialog_completion, null)
+        view.findViewById<TextView>(R.id.tvCompletionTask).text = taskTitle
+        view.findViewById<TextView>(R.id.tvCompletionQuote).text = "“${quotes.random()}”"
+        val dialog = AlertDialog.Builder(this).setView(view).create()
+        view.findViewById<Button>(R.id.btnCompletionContinue).setOnClickListener { dialog.dismiss() }
+        dialog.setOnDismissListener {
+            try { completionPlayer?.release() } catch (_: Exception) {}
+            completionPlayer = null
+        }
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        view.findViewById<View>(R.id.tvCompletionIcon).apply {
+            scaleX = 0.72f
+            scaleY = 0.72f
+            alpha = 0f
+            animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(420L).start()
+        }
+        playCompletionSound()
+    }
+
+    private fun playCompletionSound() {
+        try {
+            completionPlayer?.release()
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: return
+            val player = MediaPlayer()
+            completionPlayer = player
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            player.setDataSource(this, uri)
+            player.isLooping = false
+            player.setOnCompletionListener {
+                it.release()
+                if (completionPlayer === it) completionPlayer = null
+            }
+            player.prepare()
+            player.start()
+        } catch (_: Exception) {
+            try { completionPlayer?.release() } catch (_: Exception) {}
+            completionPlayer = null
+        }
     }
 
     private fun openOverlayPermissionSettings() {
@@ -537,6 +594,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<SwitchMaterial>(R.id.swHabitFallback).isChecked = settings.habitFallback
         findViewById<SwitchMaterial>(R.id.swQuietHours).isChecked = settings.quietHours
         findViewById<SwitchMaterial>(R.id.swVibrate).isChecked = settings.vibrate
+        findViewById<SwitchMaterial>(R.id.swFloatingTimer).isChecked = settings.floatingTimerEnabled != false
 
         val highlightInt = { id: Int, mins: Int ->
             val btn = findViewById<Button>(id)
@@ -619,6 +677,8 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         previewPlayer?.release()
         previewPlayer = null
+        try { completionPlayer?.release() } catch (_: Exception) {}
+        completionPlayer = null
         super.onStop()
     }
 

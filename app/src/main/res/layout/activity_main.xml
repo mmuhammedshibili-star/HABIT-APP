@@ -378,9 +378,10 @@
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/rvQueue"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="300dp"
                     android:layout_marginTop="8dp"
-                    android:nestedScrollingEnabled="false" />
+                    android:nestedScrollingEnabled="true"
+                    android:overScrollMode="ifContentScrolls" />
 
                 <TextView
                     android:id="@+id/tvQueueEmpty"
@@ -627,6 +628,15 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:text="Vibrate when pop-up appears"
+                        android:textColor="@color/slate_700"
+                        android:textSize="13sp" />
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/swFloatingTimer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="Show floating timer when app is minimized"
                         android:textColor="@color/slate_700"
                         android:textSize="13sp" />
                 </LinearLayout>

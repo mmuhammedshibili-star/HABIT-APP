@@ -42,5 +42,7 @@ data class AppSettings(
     val quietHours: Boolean = true,
     val vibrate: Boolean = true,
     val malayalamUi: Boolean = false,
-    val timerSound: String? = "uploaded"
+    val timerSound: String? = "uploaded",
+    // Null means an older saved settings record; treat it as enabled after upgrading.
+    val floatingTimerEnabled: Boolean? = true
 )

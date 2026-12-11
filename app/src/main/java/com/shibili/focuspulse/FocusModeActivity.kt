@@ -80,6 +80,7 @@ class FocusModeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_HIDE_FLOATING_TIMER))
         handler.removeCallbacks(tick)
         handler.post(tick)
     }
@@ -87,6 +88,30 @@ class FocusModeActivity : AppCompatActivity() {
     override fun onPause() {
         handler.removeCallbacks(tick)
         super.onPause()
+    }
+
+    override fun onStop() {
+        handler.removeCallbacks(tick)
+        val task = if (::store.isInitialized) store.getTasks().firstOrNull { it.id == taskId } else null
+        val settings = if (::store.isInitialized) store.getSettings() else null
+        val running = task?.startedAtMillis != null
+        val mode = task?.timingMode ?: TimingMode.STOPWATCH
+        val notExpired = mode != TimingMode.TIMER ||
+            (task?.timerEndAtMillis ?: 0L) > System.currentTimeMillis()
+        if (running && notExpired && settings?.floatingTimerEnabled != false) {
+            try {
+                ContextCompat.startForegroundService(
+                    this,
+                    Intent(this, OverlayService::class.java).apply {
+                        action = OverlayService.ACTION_SHOW_FLOATING_TIMER
+                        putExtra(OverlayService.EXTRA_TIMER_TASK_ID, taskId)
+                    }
+                )
+            } catch (_: Exception) {}
+        } else {
+            startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_HIDE_FLOATING_TIMER))
+        }
+        super.onStop()
     }
 
     private fun updateUi() {
