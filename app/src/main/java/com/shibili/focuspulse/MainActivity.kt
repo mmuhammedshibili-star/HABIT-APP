@@ -89,6 +89,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_HIDE_FLOATING_TIMER))
         val filter = IntentFilter(TaskStore.ACTION_DATA_UPDATED)
         ContextCompat.registerReceiver(this, updateReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         timingTicker.removeCallbacks(timingTick)

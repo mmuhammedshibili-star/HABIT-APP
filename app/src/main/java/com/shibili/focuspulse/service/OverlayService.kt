@@ -285,6 +285,9 @@ class OverlayService : Service() {
             store.startTaskTiming(id, TimingMode.TIMER, minutes)
             TaskTimerScheduler.schedule(this)
             sendBroadcast(Intent(TaskStore.ACTION_DATA_UPDATED).setPackage(packageName))
+            if (store.getSettings().floatingTimerEnabled != false && Settings.canDrawOverlays(this)) {
+                showFloatingTimer(id)
+            }
             closeAndStop()
         }
 
