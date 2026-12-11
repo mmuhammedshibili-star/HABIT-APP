@@ -241,10 +241,6 @@ class OverlayService : Service() {
             startCelebrationSound()
         }
 
-        btnDone.setOnClickListener { closeAndStop() }
-            startCelebrationSound()
-        }
-
         btnDone.setOnClickListener {
             if (timerExpired) {
                 val completedTitle = requestedTimerTaskId?.let { store.completeTaskById(it)?.title }
