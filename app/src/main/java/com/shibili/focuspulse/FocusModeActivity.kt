@@ -90,9 +90,15 @@ class FocusModeActivity : AppCompatActivity() {
         super.onPause()
     }
 
-    override fun onStop() {
-        handler.removeCallbacks(tick)
-        val task = if (::store.isInitialized) store.getTasks().firstOrNull { it.id == taskId } else null
+    // Start the overlay while the user-initiated Home/app switch is still foreground-eligible.
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        showFloatingTimerIfNeeded()
+    }
+
+    private fun showFloatingTimerIfNeeded() {
+        val task = if (::store.isInitialized && ::taskId.isInitialized)
+            store.getTasks().firstOrNull { it.id == taskId } else null
         val settings = if (::store.isInitialized) store.getSettings() else null
         val running = task?.startedAtMillis != null
         val mode = task?.timingMode ?: TimingMode.STOPWATCH
@@ -111,6 +117,12 @@ class FocusModeActivity : AppCompatActivity() {
         } else {
             startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_HIDE_FLOATING_TIMER))
         }
+    }
+
+    override fun onStop() {
+        handler.removeCallbacks(tick)
+        if (!isFinishing) showFloatingTimerIfNeeded()
+        else startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_HIDE_FLOATING_TIMER))
         super.onStop()
     }
 
